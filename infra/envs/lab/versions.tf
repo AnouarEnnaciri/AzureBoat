@@ -1,4 +1,4 @@
-# Minimal Terraform root so CI can run fmt/validate. Real resources arrive in AB3.
+# Lab environment root. State is local for now (git-ignored); remote state comes with CD.
 terraform {
   required_version = "~> 1.17"
 
