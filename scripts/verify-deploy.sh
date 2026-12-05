@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# pass/bad always return 0, so "test && pass || bad" is a safe if/else in this script.
+# shellcheck disable=SC2015
 # Verify a deployment: Azure metadata first (image digest, revision, traffic), then the app itself.
 # Usage: scripts/verify-deploy.sh <expected image, e.g. ghcr.io/owner/azureboat-smoke@sha256:...>
 set -euo pipefail
@@ -21,6 +23,7 @@ image=$(q "properties.template.containers[0].image")
 # The revision resource is the authority on health and traffic (the app's ingress.traffic is
 # empty in Single revision mode, where the latest revision always takes all traffic).
 latest=$(q "properties.latestRevisionName")
+ready=$(q "properties.latestReadyRevisionName")
 # A new revision reports health "None" until its readiness probe has passed; wait for a verdict.
 for i in $(seq 1 "$RETRIES"); do
   rev=$(az containerapp revision show --resource-group "$RG" --name "$APP" --revision "$latest"     --query "join(' ', [to_string(properties.active), properties.healthState, properties.runningState, to_string(properties.trafficWeight), properties.template.containers[0].image])" -o tsv)
@@ -29,6 +32,7 @@ for i in $(seq 1 "$RETRIES"); do
   sleep 5
 done
 [ "$active" = "true" ] && [ "$health" = "Healthy" ] && [ "$running" = "Running" ]   && pass "revision ${latest}: active, Healthy, Running"   || bad "revision ${latest}: active=${active} health=${health} running=${running}"
+[ "$ready" = "$latest" ] && pass "latest revision is the latest ready revision"   || bad "latest ready revision ${ready} != latest revision ${latest}"
 [ "$weight" = "100" ] && pass "revision ${latest} receives 100% of traffic"   || bad "revision ${latest} traffic weight is ${weight}"
 [ "$rev_image" = "$EXPECTED_IMAGE" ] && pass "revision ${latest} runs the expected digest"   || bad "revision ${latest} runs ${rev_image}"
 

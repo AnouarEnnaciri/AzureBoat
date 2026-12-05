@@ -1,0 +1,4 @@
+# Copy to terraform.tfvars (git-ignored) and fill in.
+expires               = "2026-12-31"
+github_subject_prefix = "repo:<owner>/<repo>"
+# plan_extra_read_actions = []   # only after a real AuthorizationFailed (S8)

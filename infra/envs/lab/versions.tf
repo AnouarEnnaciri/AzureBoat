@@ -1,4 +1,4 @@
-# Lab environment root. State is local for now (git-ignored); remote state comes with CD.
+# Lab environment root. State lives in the bootstrap storage account (backend.tf).
 terraform {
   required_version = "~> 1.17"
 
@@ -12,5 +12,7 @@ terraform {
 
 provider "azurerm" {
   features {}
-  # No subscription_id here: nothing is planned or applied in CI.
+  # Subscription from ARM_SUBSCRIPTION_ID. The pipeline identities are scoped to resource groups and
+  # cannot list or register subscription resource providers (done once by the owner).
+  resource_provider_registrations = "none"
 }
