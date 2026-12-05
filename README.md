@@ -3,7 +3,8 @@
 Provisioning, delivering, operating and recovering a containerized application on **Microsoft Azure**
 with **Terraform**, **Azure Container Apps** and **GitHub Actions** (OIDC, no stored cloud secrets).
 
-> **Status:** local foundation and CI are complete. Nothing is deployed to Azure yet.
+> **Status:** local foundation and CI are complete. The Terraform deployment to Azure Container Apps has been
+> applied, verified and torn down; nothing is left running between sessions.
 > This README only describes what has been built and verified.
 
 ## Status
@@ -13,7 +14,7 @@ with **Terraform**, **Azure Container Apps** and **GitHub Actions** (OIDC, no st
 | Smoke-test application in Docker (non-root, fail-fast config) | Done |
 | CI: tests, image build + smoke run, Trivy, Gitleaks, Terraform validation, GHCR publish by digest | Done |
 | Branch protection on `main` (all CI gates required) | Done |
-| Terraform-provisioned Azure Container Apps deployment | Planned |
+| Terraform-provisioned Azure Container Apps deployment (applied, verified, destroyed) | Done |
 | GitHub Actions → Azure via OIDC, approved and verified deployments | Planned |
 | VNet, subnet, NSG | Planned |
 | Real workload (Spring Boot + private PostgreSQL) | Planned |
@@ -23,8 +24,10 @@ with **Terraform**, **Azure Container Apps** and **GitHub Actions** (OIDC, no st
 
 ```text
 app/                 smoke-test service (FastAPI), Dockerfile, unit tests
-scripts/             local-smoke.sh: build, run and assert the container
-infra/envs/lab/      Terraform root for the lab environment
+scripts/             local-smoke.sh, verify-deploy.sh, inventory.sh, teardown-check.sh
+infra/bootstrap/     lab resource group (owner-run, created once)
+infra/envs/lab/      lab environment: Log Analytics, Container Apps environment, smoke app
+infra/modules/       container_app module (digest-pinned image, ingress, probes, scaling)
 .github/workflows/   ci.yml
 .github/             dependabot.yml (actions, pip, docker)
 ```
@@ -77,6 +80,28 @@ Design choices:
 - Images are deployed by digest (`image@sha256:…`), so what CI scanned is exactly what runs and rollback is exact.
 
 Published image: `ghcr.io/anouarennaciri/azureboat-smoke` (public).
+
+## Deploy to Azure (lab)
+
+Prerequisites: Azure CLI signed in, `ARM_SUBSCRIPTION_ID` exported, Terraform 1.17.
+
+```bash
+terraform -chdir=infra/bootstrap init && terraform -chdir=infra/bootstrap apply -var expires=YYYY-MM-DD
+cp infra/envs/lab/terraform.tfvars.example infra/envs/lab/terraform.tfvars   # set the image digest
+terraform -chdir=infra/envs/lab init && terraform -chdir=infra/envs/lab plan -out=lab.tfplan
+terraform -chdir=infra/envs/lab apply lab.tfplan
+scripts/verify-deploy.sh ghcr.io/<owner>/azureboat-smoke@sha256:<digest>
+terraform -chdir=infra/envs/lab destroy && scripts/teardown-check.sh
+```
+
+`verify-deploy.sh` checks Azure metadata first (configured image digest, revision active/healthy/running,
+100% traffic, HTTP probes), then the endpoints and the digest reported by `/version`. A successful
+`terraform apply` alone proves nothing about the running application. `teardown-check.sh` passes only if the
+lab resource group still exists, is empty, and no project-tagged resource remains elsewhere.
+
+Known issue: azurerm 5.x reads the HTTP probe transport back as empty, so `plan` always proposes re-sending
+`transport = "HTTP"` for both probes. It is harmless; do not add it to `ignore_changes`, because the provider
+then sends an empty transport and Azure silently falls back to TCP probes.
 
 ## Target architecture
 
