@@ -1,6 +1,6 @@
 # AzureBoat smoke app image. Small, non-root, no secrets baked in.
 # Base image is pinned by tag for now; pinning by digest comes with CI (AB2).
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
