@@ -1,0 +1,131 @@
+# Destroy the lab workload. Manual, main only, typed confirmation, owner approval.
+#   validate (no Azure) -> plan-destroy (Environment lab-plan) -> destroy (Environment lab, approval)
+# The lab resource group and its role assignments are kept (bootstrap-owned), so the pipeline can
+# always recreate the environment. Same concurrency group as deploy: runs queue, none is dropped.
+name: teardown
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "destroy-lab" to confirm'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: azureboat-lab
+  cancel-in-progress: false
+  queue: max
+
+env:
+  TF_DIR: infra/envs/lab
+  TF_IN_AUTOMATION: "true"
+  ARM_USE_OIDC: "true"
+  ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+  STATE_ACCOUNT: ${{ vars.AZURE_TFSTATE_ACCOUNT }}
+
+jobs:
+  validate:
+    name: validate input
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Refuse anything but main and the exact confirmation
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          [ "$REF" = "refs/heads/main" ] || { echo "::error::teardown runs from main only"; exit 1; }
+          [ "$CONFIRM" = "destroy-lab" ] || { echo "::error::confirmation must be exactly destroy-lab"; exit 1; }
+
+  plan:
+    name: plan destroy
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: lab-plan
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      sha256: ${{ steps.plan.outputs.sha256 }}
+    env:
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      # Required variables need a value even for a destroy plan; this placeholder is never deployed.
+      TF_VAR_image: ghcr.io/placeholder/azureboat-smoke@sha256:0000000000000000000000000000000000000000000000000000000000000000
+      TF_VAR_expires: "2000-01-01"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/terraform-azure
+        with:
+          state-account: ${{ env.STATE_ACCOUNT }}
+      - name: terraform plan -destroy (saved)
+        id: plan
+        run: |
+          set -euo pipefail
+          terraform -chdir="$TF_DIR" plan -destroy -input=false -out=tfplan
+          sha=$(sha256sum "$TF_DIR/tfplan" | cut -d' ' -f1)
+          echo "sha256=${sha}" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Destroy plan to approve"
+            echo
+            echo "- Saved plan SHA-256: \`${sha}\`"
+            echo
+            echo '```text'
+            terraform -chdir="$TF_DIR" show -no-color tfplan |
+              sed -e "s/${ARM_SUBSCRIPTION_ID}/<subscription>/g" -e "s/${ARM_TENANT_ID}/<tenant>/g"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Store the saved plan in the private plans container
+        run: |
+          set -euo pipefail
+          az storage blob upload --auth-mode login --only-show-errors --overwrite \
+            --account-name "$STATE_ACCOUNT" --container-name plans \
+            --name "${GITHUB_RUN_ID}/tfplan" --file "$TF_DIR/tfplan"
+
+  destroy:
+    name: destroy (approval required)
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: lab
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      PLAN_SHA256: ${{ needs.plan.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/terraform-azure
+        with:
+          state-account: ${{ env.STATE_ACCOUNT }}
+      - name: Fetch the reviewed plan and check its hash
+        id: fetch
+        run: |
+          set -euo pipefail
+          [[ "$PLAN_SHA256" =~ ^[a-f0-9]{64}$ ]] || { echo "::error::no plan hash from the plan job"; exit 1; }
+          az storage blob download --auth-mode login --only-show-errors \
+            --account-name "$STATE_ACCOUNT" --container-name plans \
+            --name "${GITHUB_RUN_ID}/tfplan" --file "$TF_DIR/tfplan"
+          echo "${PLAN_SHA256}  ${TF_DIR}/tfplan" | sha256sum -c -
+      - name: terraform apply of the destroy plan
+        run: terraform -chdir="$TF_DIR" apply -input=false tfplan
+      - name: Delete the saved plan
+        if: always() && steps.fetch.outcome == 'success'
+        run: |
+          az storage blob delete --auth-mode login --only-show-errors \
+            --account-name "$STATE_ACCOUNT" --container-name plans --name "${GITHUB_RUN_ID}/tfplan"
+      - name: Teardown check (lab group kept, empty, role assignments intact)
+        env:
+          TEARDOWN_SCOPE: rg
+        run: ./scripts/teardown-check.sh

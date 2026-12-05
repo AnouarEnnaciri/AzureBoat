@@ -4,7 +4,8 @@ Provisioning, delivering, operating and recovering a containerized application o
 with **Terraform**, **Azure Container Apps** and **GitHub Actions** (OIDC, no stored cloud secrets).
 
 > **Status:** local foundation and CI are complete. The Terraform deployment to Azure Container Apps has been
-> applied, verified and torn down; nothing is left running between sessions.
+> applied, verified and torn down; nothing is left running between sessions. Continuous deployment with
+> OIDC is written but has not run against Azure yet.
 > This README only describes what has been built and verified.
 
 ## Status
@@ -15,7 +16,7 @@ with **Terraform**, **Azure Container Apps** and **GitHub Actions** (OIDC, no st
 | CI: tests, image build + smoke run, Trivy, Gitleaks, Terraform validation, GHCR publish by digest | Done |
 | Branch protection on `main` (all CI gates required) | Done |
 | Terraform-provisioned Azure Container Apps deployment (applied, verified, destroyed) | Done |
-| GitHub Actions → Azure via OIDC, approved and verified deployments | Planned |
+| Remote Terraform state, OIDC identities, deploy/teardown workflows | Written and validated statically; not yet run on Azure |
 | VNet, subnet, NSG | Planned |
 | Real workload (Spring Boot + private PostgreSQL) | Planned |
 | Observability, rollback, destroy/recreate | Planned |
@@ -25,10 +26,11 @@ with **Terraform**, **Azure Container Apps** and **GitHub Actions** (OIDC, no st
 ```text
 app/                 smoke-test service (FastAPI), Dockerfile, unit tests
 scripts/             local-smoke.sh, verify-deploy.sh, inventory.sh, teardown-check.sh
-infra/bootstrap/     lab resource group (owner-run, created once)
+infra/bootstrap/     owner-run: resource groups, state storage, GitHub identities, role assignments
 infra/envs/lab/      lab environment: Log Analytics, Container Apps environment, smoke app
 infra/modules/       container_app module (digest-pinned image, ingress, probes, scaling)
-.github/workflows/   ci.yml
+.github/workflows/   ci.yml, deploy.yml, teardown.yml
+.github/actions/     terraform-azure (OIDC sign-in + terraform init against remote state)
 .github/             dependabot.yml (actions, pip, docker)
 ```
 
@@ -67,6 +69,7 @@ Runs on every pull request and on pushes to `main`. It has no Azure access.
 | app tests | `pytest` |
 | image build, scan, smoke | builds the image, runs `local-smoke.sh`, Trivy image scan (fixable HIGH/CRITICAL fail the build) |
 | terraform validate and config scan | `terraform fmt -check`, `init -backend=false`, `validate`, `trivy config` |
+| workflow and script lint | `actionlint` (with ShellCheck on every `run:` block), ShellCheck on `scripts/` |
 | secret scan | Gitleaks over the full history |
 | publish image to GHCR | `main` only, after all gates: pushes `sha-<commit>` and records the digest |
 
@@ -81,14 +84,71 @@ Design choices:
 
 Published image: `ghcr.io/anouarennaciri/azureboat-smoke` (public).
 
-## Deploy to Azure (lab)
+## Bootstrap (owner, local, rarely)
 
-Prerequisites: Azure CLI signed in, `ARM_SUBSCRIPTION_ID` exported, Terraform 1.17.
+`infra/bootstrap` holds everything the pipeline must never be able to change. Its state stays local and
+private.
+
+| Resource | Purpose |
+|---|---|
+| `rg-azureboat-lab-frc` | Workload group. Teardown empties it but keeps it, with its role assignments. |
+| `rg-azureboat-tfstate-frc` | State storage and identities. |
+| Storage account `stazboattf<suffix>` | Containers `tfstate` and `plans`. Entra ID only (shared keys off), TLS 1.2, private, blob versioning, plans auto-deleted after a day. |
+| `id-azureboat-plan` | Federated with Environment `lab-plan`. `Reader` on the lab group, blob data access to both containers. |
+| `id-azureboat-deploy` | Federated with Environment `lab`. `Contributor` on the lab group, blob data access to both containers. |
+
+Neither identity can create role assignments. Extra read actions for the plan identity are added only
+after a real `AuthorizationFailed` names them (`plan_extra_read_actions`, a custom role, never Contributor).
+The storage account allows public network access because GitHub-hosted runners have no fixed addresses;
+access still requires an Entra token with a data-plane role.
 
 ```bash
-terraform -chdir=infra/bootstrap init && terraform -chdir=infra/bootstrap apply -var expires=YYYY-MM-DD
+cp infra/bootstrap/terraform.tfvars.example infra/bootstrap/terraform.tfvars   # subject prefix from a real token
+terraform -chdir=infra/bootstrap init && terraform -chdir=infra/bootstrap apply
+```
+
+The federated credential subject is copied from the claim printed by the first `deploy` run ("Show the
+OIDC subject of this job"), not guessed: newer repositories use an immutable format that includes owner and
+repository IDs.
+
+## Deploy from GitHub Actions
+
+`deploy.yml` (manual, `main` only, input `image_digest` = `sha256:<64 hex>` from the CI publish summary):
+
+1. **validate**: checks the input format and that the digest exists in GHCR. No Azure access.
+2. **plan** (Environment `lab-plan`, plan identity): `terraform plan -out`, plan text and SHA-256 in the job
+   summary (subscription and tenant IDs redacted), plan file stored in the private `plans` container,
+   never as a GitHub artifact.
+3. **apply** (Environment `lab`, owner approval, deploy identity): downloads that plan, refuses it if the
+   hash differs, applies it without re-planning. A stale plan is refused by Terraform. The blob is deleted.
+4. **verify** (plan identity): `verify-deploy.sh`, then an idempotence plan checked by
+   `check-plan-drift.py`, which tolerates only the known probe-transport read-back (below).
+
+`teardown.yml` (manual, `main` only, input must be exactly `destroy-lab`): saved destroy plan → approval →
+apply → `teardown-check.sh` scoped to the lab group.
+
+Both workflows share the concurrency group `azureboat-lab` with `queue: max`: runs wait in order and none
+is dropped. Pull requests never get an Azure token. User input reaches scripts only through `env:`.
+
+GitHub configuration (no client secret anywhere):
+
+| Kind | Name | Value |
+|---|---|---|
+| Environment | `lab-plan` | Deployment branch `main`; secret `AZURE_CLIENT_ID` = plan identity |
+| Environment | `lab` | Deployment branch `main`; required reviewer; secret `AZURE_CLIENT_ID` = deploy identity |
+| Repository secret | `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` | Identifiers, stored as secrets so public run logs mask them |
+| Repository variable | `AZURE_TFSTATE_ACCOUNT` | Bootstrap output `tfstate_storage_account` |
+| Repository variable | `LAB_EXPIRES` | `YYYY-MM-DD` review date for lab tags |
+
+## Run the lab locally (owner)
+
+Prerequisites: Azure CLI signed in, `ARM_SUBSCRIPTION_ID` exported, Terraform 1.17. Never run while a
+`deploy` or `teardown` run is active (`gh run list --status in_progress`).
+
+```bash
 cp infra/envs/lab/terraform.tfvars.example infra/envs/lab/terraform.tfvars   # set the image digest
-terraform -chdir=infra/envs/lab init && terraform -chdir=infra/envs/lab plan -out=lab.tfplan
+terraform -chdir=infra/envs/lab init -backend-config="storage_account_name=<bootstrap output>"
+terraform -chdir=infra/envs/lab plan -out=lab.tfplan
 terraform -chdir=infra/envs/lab apply lab.tfplan
 scripts/verify-deploy.sh ghcr.io/<owner>/azureboat-smoke@sha256:<digest>
 terraform -chdir=infra/envs/lab destroy && scripts/teardown-check.sh
@@ -97,11 +157,13 @@ terraform -chdir=infra/envs/lab destroy && scripts/teardown-check.sh
 `verify-deploy.sh` checks Azure metadata first (configured image digest, revision active/healthy/running,
 100% traffic, HTTP probes), then the endpoints and the digest reported by `/version`. A successful
 `terraform apply` alone proves nothing about the running application. `teardown-check.sh` passes only if the
-lab resource group still exists, is empty, and no project-tagged resource remains elsewhere.
+lab resource group still exists, is empty, keeps its role assignments, and no project-tagged resource remains
+outside the lab and state groups.
 
 Known issue: azurerm 5.x reads the HTTP probe transport back as empty, so `plan` always proposes re-sending
 `transport = "HTTP"` for both probes. It is harmless; do not add it to `ignore_changes`, because the provider
-then sends an empty transport and Azure silently falls back to TCP probes.
+then sends an empty transport and Azure silently falls back to TCP probes. The pipeline's idempotence check
+accepts exactly this difference and nothing else.
 
 ## Target architecture
 
@@ -112,8 +174,8 @@ then sends an empty transport and Azure silently falls back to TCP probes.
 - **CI/CD separation:** pull requests never receive Azure tokens. Deployments are manual, `main` only:
   saved plan → approval → apply of exactly that plan → verification. Deploy, rollback and teardown share one
   concurrency group.
-- **State:** Terraform remote state in a private storage account with Entra authentication; never uploaded
-  to GitHub.
+- **State:** Terraform remote state in a private storage account with Entra authentication (blob lease
+  locking, versioning); never uploaded to GitHub.
 - **Resource groups:** created once by a bootstrap configuration together with role assignments. Workload
   teardown empties the lab group but keeps it, so the pipeline can always recreate the environment.
 - **Networking (later):** VNet with a delegated subnet and NSG; PostgreSQL Flexible Server with private access.

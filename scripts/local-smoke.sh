@@ -40,7 +40,7 @@ assert_status /readyz 200
 assert_status /version 200
 assert_status /does-not-exist 404
 
-if curl -s --max-time 3 "$BASE/version" | grep -q '"app_env":"local"'; then
+if grep -q '"app_env":"local"' <<<"$(curl -s --max-time 3 "$BASE/version")"; then
   echo "PASS  /version reports app_env=local"
 else
   echo "FAIL  /version did not report app_env=local"; exit 1

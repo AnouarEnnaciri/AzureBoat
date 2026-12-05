@@ -1,4 +1,5 @@
-# Owner-run, local state. Creates only the lab resource group; workloads never create or delete it.
+# Owner-run, local state (git-ignored, backed up privately). Owns everything the pipeline must not:
+# both resource groups, the state storage, the GitHub identities and every role assignment.
 terraform {
   required_version = "~> 1.17"
 
@@ -7,33 +8,23 @@ terraform {
       source  = "hashicorp/azurerm"
       version = "~> 5.0"
     }
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.7"
+    }
   }
 }
 
 provider "azurerm" {
   features {}
   # Subscription comes from ARM_SUBSCRIPTION_ID (never committed).
+  # Shared keys are disabled on the state account, so data-plane calls must use Entra ID.
+  storage_use_azuread = true
 }
 
-variable "location" {
-  type    = string
-  default = "francecentral"
-}
+data "azurerm_client_config" "current" {}
 
-variable "expires" {
-  description = "Review date for this resource group (YYYY-MM-DD)."
-  type        = string
-
-  validation {
-    condition     = can(regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", var.expires))
-    error_message = "expires must be YYYY-MM-DD."
-  }
-}
-
-resource "azurerm_resource_group" "lab" {
-  name     = "rg-azureboat-lab-frc"
-  location = var.location
-
+locals {
   tags = {
     project    = "azureboat"
     env        = "lab"
@@ -42,6 +33,14 @@ resource "azurerm_resource_group" "lab" {
   }
 }
 
-output "lab_resource_group_name" {
-  value = azurerm_resource_group.lab.name
+resource "azurerm_resource_group" "lab" {
+  name     = "rg-azureboat-lab-frc"
+  location = var.location
+  tags     = local.tags
+}
+
+resource "azurerm_resource_group" "tfstate" {
+  name     = "rg-azureboat-tfstate-frc"
+  location = var.location
+  tags     = local.tags
 }

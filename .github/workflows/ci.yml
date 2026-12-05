@@ -1,7 +1,7 @@
-# CI: test, build, scan, validate, publish. No Azure access anywhere in this file.
+# CI: test, build, scan, validate, lint, publish. No Azure access anywhere in this file.
 # Third-party actions are pinned to full commit SHAs (the comment shows the version).
 # Trivy and Gitleaks are installed from pinned release tarballs with a SHA-256 check
-# instead of using their marketplace actions (see ADR-005).
+# instead of using their marketplace actions (see README, "CI").
 name: ci
 
 on:
@@ -23,6 +23,8 @@ env:
   TRIVY_SHA256: "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"
   GITLEAKS_VERSION: "8.30.1"
   GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+  ACTIONLINT_VERSION: "1.7.12"
+  ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
 
 jobs:
   app:
@@ -80,9 +82,11 @@ jobs:
         with:
           terraform_version: "1.17.1"
           terraform_wrapper: false
-      - run: terraform -chdir=infra/envs/lab fmt -check -recursive
-      - run: terraform -chdir=infra/envs/lab init -backend=false -input=false
+      - run: terraform -chdir=infra fmt -check -recursive
+      - run: terraform -chdir=infra/envs/lab init -backend=false -input=false -lockfile=readonly
       - run: terraform -chdir=infra/envs/lab validate
+      - run: terraform -chdir=infra/bootstrap init -backend=false -input=false -lockfile=readonly
+      - run: terraform -chdir=infra/bootstrap validate
       - name: Install Trivy (pinned, checksum verified)
         run: |
           set -euo pipefail
@@ -94,6 +98,28 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Trivy config scan of infra/
         run: trivy config --severity HIGH,CRITICAL --exit-code 1 infra/
+
+  lint:
+    name: workflow and script lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install actionlint (pinned, checksum verified)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/actionlint.tgz"             "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "${ACTIONLINT_SHA256}  $RUNNER_TEMP/actionlint.tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/actionlint.tgz" -C "$RUNNER_TEMP/bin" actionlint
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      # actionlint also runs ShellCheck (preinstalled on the runner) on every run: block.
+      - name: actionlint
+        run: actionlint -color
+      - name: ShellCheck scripts/
+        run: shellcheck --version && shellcheck scripts/*.sh
 
   secrets:
     name: secret scan
@@ -120,7 +146,7 @@ jobs:
     name: publish image to GHCR
     # Only after every gate is green, and only for a push to main (never for PRs or forks).
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [app, image, iac, secrets]
+    needs: [app, image, iac, lint, secrets]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
