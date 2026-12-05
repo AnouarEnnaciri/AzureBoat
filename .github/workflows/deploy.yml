@@ -47,15 +47,10 @@ jobs:
         env:
           DIGEST: ${{ inputs.image_digest }}
           OWNER: ${{ github.repository_owner }}
-          EXPIRES: ${{ vars.LAB_EXPIRES }}
         run: |
           set -euo pipefail
           if ! [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
             echo "::error::image_digest must match ^sha256:[a-f0-9]{64}\$"
-            exit 1
-          fi
-          if ! [[ "$EXPIRES" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
-            echo "::error::repository variable LAB_EXPIRES must be YYYY-MM-DD"
             exit 1
           fi
           # The repository is fixed here, never an input.
@@ -84,8 +79,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Runs before any configuration check, so it also works before the bootstrap exists:
+      # the first run prints the real subject, then stops at the configuration check.
       - name: Show the OIDC subject of this job
         run: ./scripts/oidc-subject.sh
+      - name: Check LAB_EXPIRES
+        run: |
+          [[ "$TF_VAR_expires" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] ||
+            { echo "::error::repository variable LAB_EXPIRES must be YYYY-MM-DD"; exit 1; }
       - uses: ./.github/actions/terraform-azure
         with:
           state-account: ${{ env.STATE_ACCOUNT }}

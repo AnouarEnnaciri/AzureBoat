@@ -34,14 +34,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Refuse anything but main and the exact confirmation
+      - name: Refuse anything but main, the exact confirmation and a complete configuration
         env:
           CONFIRM: ${{ inputs.confirm }}
           REF: ${{ github.ref }}
+          PLAN_PRINCIPAL_ID: ${{ vars.AZURE_PLAN_PRINCIPAL_ID }}
+          DEPLOY_PRINCIPAL_ID: ${{ vars.AZURE_DEPLOY_PRINCIPAL_ID }}
         run: |
           set -euo pipefail
           [ "$REF" = "refs/heads/main" ] || { echo "::error::teardown runs from main only"; exit 1; }
           [ "$CONFIRM" = "destroy-lab" ] || { echo "::error::confirmation must be exactly destroy-lab"; exit 1; }
+          guid='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+          for v in PLAN_PRINCIPAL_ID DEPLOY_PRINCIPAL_ID; do
+            [[ "${!v}" =~ $guid ]] || { echo "::error::repository variable AZURE_${v} is missing or invalid"; exit 1; }
+          done
 
   plan:
     name: plan destroy
@@ -125,7 +131,10 @@ jobs:
         run: |
           az storage blob delete --auth-mode login --only-show-errors \
             --account-name "$STATE_ACCOUNT" --container-name plans --name "${GITHUB_RUN_ID}/tfplan"
-      - name: Teardown check (lab group kept, empty, role assignments intact)
+      - name: Teardown check (lab group kept, empty, exact role assignments)
         env:
           TEARDOWN_SCOPE: rg
+          PLAN_PRINCIPAL_ID: ${{ vars.AZURE_PLAN_PRINCIPAL_ID }}
+          DEPLOY_PRINCIPAL_ID: ${{ vars.AZURE_DEPLOY_PRINCIPAL_ID }}
+          PLAN_EXTRA_ROLE: ${{ vars.LAB_PLAN_EXTRA_ROLE }}
         run: ./scripts/teardown-check.sh

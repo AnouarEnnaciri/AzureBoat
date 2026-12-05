@@ -1,5 +1,8 @@
 # Remote state for infra/envs/lab, and a private container for saved plans awaiting approval.
-# Entra ID only: shared keys and SAS are disabled, blobs are never public.
+# Entra ID only: Shared Key authorization is disabled, which also blocks account-key-signed SAS
+# (account and service SAS). User delegation SAS still works: any principal holding a blob data role
+# (Storage Blob Data Contributor includes generateUserDelegationKey) can mint one, valid at most 7 days
+# and never broader than that principal's own access. Blobs are never public.
 
 resource "random_string" "state_suffix" {
   length  = 6
@@ -7,7 +10,7 @@ resource "random_string" "state_suffix" {
   upper   = false
 }
 
-#trivy:ignore:AVD-AZU-0012 GitHub-hosted runners have no fixed IP range; access is Entra-only (no keys, no SAS) and scoped to two containers.
+#trivy:ignore:AVD-AZU-0012 GitHub-hosted runners have no fixed IP range; access needs Entra ID (no shared key, no account-key SAS) with a data role scoped to two containers.
 resource "azurerm_storage_account" "tfstate" {
   name                = "stazboattf${random_string.state_suffix.result}"
   resource_group_name = azurerm_resource_group.tfstate.name

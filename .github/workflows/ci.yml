@@ -120,6 +120,8 @@ jobs:
         run: actionlint -color
       - name: ShellCheck scripts/
         run: shellcheck --version && shellcheck scripts/*.sh
+      - name: Drift check regression tests
+        run: python3 -m unittest discover -s scripts/tests -v
       - name: No workflow may publish artifacts (saved plans and state stay private)
         run: |
           set -euo pipefail

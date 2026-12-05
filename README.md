@@ -93,7 +93,7 @@ private.
 |---|---|
 | `rg-azureboat-lab-frc` | Workload group. Teardown empties it but keeps it, with its role assignments. |
 | `rg-azureboat-tfstate-frc` | State storage and identities. |
-| Storage account `stazboattf<suffix>` | Containers `tfstate` and `plans`. Entra ID only (shared keys off), TLS 1.2, private, blob versioning, plans auto-deleted after a day. |
+| Storage account `stazboattf<suffix>` | Containers `tfstate` and `plans`. Entra ID only (Shared Key off, so no account-key SAS; user delegation SAS remain possible for holders of a blob data role, max 7 days), TLS 1.2, private, blob versioning, plans auto-deleted after a day. |
 | `id-azureboat-plan` | Federated with Environment `lab-plan`. `Reader` on the lab group, blob data access to both containers. |
 | `id-azureboat-deploy` | Federated with Environment `lab`. `Contributor` on the lab group, blob data access to both containers. |
 
@@ -106,6 +106,9 @@ and the plan job uploads the saved plan. Consequences and limits:
   recovery, and any resulting change still needs an approved apply.
 - It could replace a saved plan blob, but the apply job refuses any file whose SHA-256 differs from the hash
   the plan job reported.
+- With that role it could also mint a user delegation SAS (up to 7 days) for state and plans, so a
+  compromised job could keep read/write access to them after it ends. Revoke by rotating the user delegation
+  keys (`az storage account revoke-delegation-keys`).
 - It cannot change Azure resources or grant roles, and only jobs in Environment `lab-plan` on `main` can
   obtain it.
 
@@ -139,6 +142,9 @@ repository IDs.
 `teardown.yml` (manual, `main` only, input must be exactly `destroy-lab`): saved destroy plan → approval →
 apply → `teardown-check.sh` scoped to the lab group.
 
+The first `deploy` run, before the bootstrap exists, prints the job's OIDC subject and then stops at the
+configuration check; that subject is what the bootstrap's federated credentials use.
+
 Nothing sensitive reaches public logs or artifacts: no workflow uploads GitHub artifacts (CI fails if one
 does); saved plans live only in the private `plans` container; the plan text shown is `terraform show`, which
 masks values marked sensitive (for example the Log Analytics keys); the JSON plan used for the drift check,
@@ -157,6 +163,8 @@ GitHub configuration (no client secret anywhere):
 | Repository secret | `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` | Identifiers, stored as secrets so public run logs mask them |
 | Repository variable | `AZURE_TFSTATE_ACCOUNT` | Bootstrap output `tfstate_storage_account` |
 | Repository variable | `LAB_EXPIRES` | `YYYY-MM-DD` review date for lab tags |
+| Repository variable | `AZURE_PLAN_PRINCIPAL_ID`, `AZURE_DEPLOY_PRINCIPAL_ID` | Bootstrap outputs; teardown checks the exact role assignments |
+| Repository variable | `LAB_PLAN_EXTRA_ROLE` | Optional: name of the custom plan refresh role, once it exists |
 
 ## Run the lab locally (owner)
 
@@ -175,8 +183,11 @@ terraform -chdir=infra/envs/lab destroy && scripts/teardown-check.sh
 `verify-deploy.sh` checks Azure metadata first (configured image digest, revision active/healthy/running,
 100% traffic, HTTP probes), then the endpoints and the digest reported by `/version`. A successful
 `terraform apply` alone proves nothing about the running application. `teardown-check.sh` passes only if the
-lab resource group still exists, is empty, keeps its role assignments, and no project-tagged resource remains
-outside the lab and state groups.
+lab resource group still exists and is empty, and the role assignments made on it are exactly the expected
+identity/role pairs (none lost, none added). Run locally (`TEARDOWN_SCOPE=subscription`, the default) it also
+checks that each pipeline identity holds exactly its expected role/scope pairs across the subscription and
+that no project-tagged resource remains outside the lab and state groups. It needs `PLAN_PRINCIPAL_ID`,
+`DEPLOY_PRINCIPAL_ID` and `STATE_ACCOUNT` from the bootstrap outputs.
 
 Known issue: azurerm 5.x reads the HTTP probe transport back as empty, so `plan` always proposes re-sending
 `transport = "HTTP"` for both probes. It is harmless; do not add it to `ignore_changes`, because the provider
