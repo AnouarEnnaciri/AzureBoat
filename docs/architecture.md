@@ -1,7 +1,7 @@
 # AzureBoat — architecture
 
 > Target design. Nothing below is deployed yet; `docs/status.md` says what is.
-> Full rationale: blueprint sections 4, 6, 7 and amendments A1–A6 (section 3.1).
+> Decisions: see `docs/decisions/` (ADR-001 to ADR-004).
 
 ## Target (end of AB6)
 

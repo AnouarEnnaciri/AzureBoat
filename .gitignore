@@ -39,6 +39,9 @@ venv/
 .coverage
 htmlcov/
 
+# --- Private notes: never commit ---
+private/
+
 # --- Local scratch / evidence that may hold raw output ---
 scratch/
 *.log

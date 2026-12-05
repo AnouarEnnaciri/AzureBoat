@@ -6,7 +6,7 @@ Statuses: `NOT STARTED`, `IN PROGRESS`, `DONE`, `BLOCKED`. Evidence levels: `LOC
 | Milestone | Status | Last update | Commit / run | Notes |
 |---|---|---|---|---|
 | AB0 — Audit, architecture, cost model | DONE | 2026-12-05 | `cda90c6` + docs commit | Acceptance checklist complete; PayRail leftovers kept, review before AB3 |
-| AB1 — Local foundation | IN PROGRESS | 2026-12-05 | | Plan presented |
+| AB1 — Local foundation | IN PROGRESS | 2026-12-05 | | App, tests, Dockerfile, smoke script written; local runs pending |
 | AB2 — CI | NOT STARTED | | | |
 | AB3 — Terraform + first Azure deployment | NOT STARTED | | | |
 | AB4 — Identity, remote state, CD (OIDC) | NOT STARTED | | | |

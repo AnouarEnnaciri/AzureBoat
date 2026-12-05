@@ -4,9 +4,8 @@ Provisioning, delivering, operating and recovering a containerized application o
 with **Terraform**, **Azure Container Apps** and **GitHub Actions** (OIDC, no stored cloud secrets).
 
 > **Status: AB0 in progress. Nothing is deployed yet.**
-> This README only describes what has actually been built and verified. Plans live in
-> [`AzureBoat_Master_Blueprint_V3.0.md`](AzureBoat_Master_Blueprint_V3.0.md); progress lives in
-> [`docs/status.md`](docs/status.md).
+> This README only describes what has actually been built and verified.
+> Progress lives in [`docs/status.md`](docs/status.md); design decisions in [`docs/decisions/`](docs/decisions/).
 
 ## The engineering question
 
