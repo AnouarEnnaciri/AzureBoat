@@ -7,7 +7,7 @@ Statuses: `NOT STARTED`, `IN PROGRESS`, `DONE`, `BLOCKED`. Evidence levels: `LOC
 |---|---|---|---|---|
 | AB0 — Audit, architecture, cost model | DONE | 2026-12-05 | `21e2e07`, `8c7125e` | Acceptance checklist complete; PayRail leftovers kept, review before AB3 |
 | AB1 — Local foundation | DONE | 2026-12-05 | `afac58d`…`27dfb03` | LOCAL: image built, smoke script ALL CHECKS PASSED (non-root uid 10001), 3 fault drills recorded, self-check 3/3. Caveat: the 8 unit tests have run only in a sandbox, not yet on the owner machine; first CI run happens in AB2 |
-| AB2 — CI | IN PROGRESS | 2026-12-05 | | Workflow written, not yet run |
+| AB2 — CI | IN PROGRESS | 2026-12-05 | `7a76479`, [run 47555181904](https://github.com/AnouarEnnaciri/AzureBoat/actions/runs/47555181904) | CI: first green run on `main` (tests, image smoke + Trivy, Terraform validate + Trivy config, Gitleaks, GHCR publish). Image `ghcr.io/anouarennaciri/azureboat-smoke@sha256:472c03cc42ec2ecb2aa26c05169077f48c871d273b83d357da2c2c67d518360b`, anonymous pull OK. Earlier red runs: script not executable (fixed in git mode), fixable Debian HIGH CVEs (fixed with `apt-get upgrade` in the image). Pending: branch protection, green PR run, deliberately red PR blocked |
 | AB3 — Terraform + first Azure deployment | NOT STARTED | | | |
 | AB4 — Identity, remote state, CD (OIDC) | NOT STARTED | | | |
 | AB5 — Networking | NOT STARTED | | | |
