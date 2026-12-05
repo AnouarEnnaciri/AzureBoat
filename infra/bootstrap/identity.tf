@@ -12,7 +12,10 @@ locals {
   }
 }
 
-# --- Plan identity: Environment lab-plan (main only, no reviewer). Reads the lab, writes state/plans.
+# --- Plan identity: Environment lab-plan (main only, no reviewer).
+# Read-only on infrastructure (Reader) but NOT on state: Storage Blob Data Contributor lets it write and
+# delete state and saved plans. Required for the state lock (blob lease) and the plan upload. Mitigated by
+# blob versioning/soft delete and by the apply job's SHA-256 check of the saved plan (see README).
 resource "azurerm_user_assigned_identity" "plan" {
   name                = "id-azureboat-plan"
   resource_group_name = azurerm_resource_group.tfstate.name

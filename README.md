@@ -97,6 +97,18 @@ private.
 | `id-azureboat-plan` | Federated with Environment `lab-plan`. `Reader` on the lab group, blob data access to both containers. |
 | `id-azureboat-deploy` | Federated with Environment `lab`. `Contributor` on the lab group, blob data access to both containers. |
 
+**The plan identity is read-only on infrastructure, not on state.** `Reader` gives it no write access to
+Azure resources, but `Storage Blob Data Contributor` on `tfstate` and `plans` lets it write, overwrite and
+delete state and saved plans. It needs this: `terraform plan` takes the state lock (a blob lease, a write),
+and the plan job uploads the saved plan. Consequences and limits:
+
+- A compromised plan job could corrupt or delete the state. Blob versioning and 7-day soft delete allow
+  recovery, and any resulting change still needs an approved apply.
+- It could replace a saved plan blob, but the apply job refuses any file whose SHA-256 differs from the hash
+  the plan job reported.
+- It cannot change Azure resources or grant roles, and only jobs in Environment `lab-plan` on `main` can
+  obtain it.
+
 Neither identity can create role assignments. Extra read actions for the plan identity are added only
 after a real `AuthorizationFailed` names them (`plan_extra_read_actions`, a custom role, never Contributor).
 The storage account allows public network access because GitHub-hosted runners have no fixed addresses;
@@ -126,6 +138,12 @@ repository IDs.
 
 `teardown.yml` (manual, `main` only, input must be exactly `destroy-lab`): saved destroy plan → approval →
 apply → `teardown-check.sh` scoped to the lab group.
+
+Nothing sensitive reaches public logs or artifacts: no workflow uploads GitHub artifacts (CI fails if one
+does); saved plans live only in the private `plans` container; the plan text shown is `terraform show`, which
+masks values marked sensitive (for example the Log Analytics keys); the JSON plan used for the drift check,
+which does contain sensitive values, stays in the runner's temporary directory and only resource addresses
+are printed; subscription and tenant IDs are GitHub secrets (masked in logs) and redacted from the summary.
 
 Both workflows share the concurrency group `azureboat-lab` with `queue: max`: runs wait in order and none
 is dropped. Pull requests never get an Azure token. User input reaches scripts only through `env:`.
@@ -169,7 +187,7 @@ accepts exactly this difference and nothing else.
 
 - **Compute and registry:** Azure Container Apps (Consumption, scale to zero) with images from GHCR,
   deployed by digest.
-- **Identity:** user-assigned managed identities federated with GitHub OIDC; a read-only plan identity and a
+- **Identity:** user-assigned managed identities federated with GitHub OIDC; a plan identity (read-only on infrastructure, read/write on state) and a
   deploy identity scoped to the lab resource group. No client secrets, and the pipeline cannot grant roles.
 - **CI/CD separation:** pull requests never receive Azure tokens. Deployments are manual, `main` only:
   saved plan → approval → apply of exactly that plan → verification. Deploy, rollback and teardown share one

@@ -120,6 +120,13 @@ jobs:
         run: actionlint -color
       - name: ShellCheck scripts/
         run: shellcheck --version && shellcheck scripts/*.sh
+      - name: No workflow may publish artifacts (saved plans and state stay private)
+        run: |
+          set -euo pipefail
+          if grep -rnE 'upload-[a]rtifact|actions/[c]ache' .github/; then
+            echo "::error::artifacts or caches are not allowed: plan files and state can hold secrets"
+            exit 1
+          fi
 
   secrets:
     name: secret scan
