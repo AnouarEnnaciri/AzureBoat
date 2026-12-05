@@ -51,6 +51,14 @@ class KnownDiscrepancy(unittest.TestCase):
         self.assertEqual(unexpected, [])
         self.assertEqual(len(known), 1)
 
+    def test_empty_string_to_http_is_tolerated(self):
+        # Shape of a real azurerm 5.16 plan (2026-12-06).
+        rc = change(app_state("", ""), app_state("HTTP", "HTTP"))
+        self.assertEqual(drift.check(plan(rc))[1], [])
+
+    def test_empty_string_to_tcp_is_drift(self):
+        self.assertEqual(len(drift.check(plan(change(app_state("", ""), app_state("TCP", "HTTP"))))[1]), 1)
+
     def test_one_probe_null_to_http_is_tolerated(self):
         rc = change(app_state("HTTP", None), app_state("HTTP", "HTTP"))
         self.assertEqual(drift.check(plan(rc))[1], [])

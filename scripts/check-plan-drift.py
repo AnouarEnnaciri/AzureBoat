@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Idempotence check: fail if a plan (terraform show -json) proposes any real change.
 
-Exactly one change is tolerated: azurerm 5.x reads the HTTP probe transport back as null, so every
+Exactly one change is tolerated: azurerm 5.x reads the HTTP probe transport back as empty, so every
 plan re-sends transport = "HTTP" on the container app's liveness and readiness probes. An in-place
 update of an azurerm_container_app is accepted only if
   - every difference between before and after is a liveness/readiness probe "transport" going from
-    null (or absent) to "HTTP", with at least one such difference,
+    "" (what azurerm 5.16 reads back), null or absent to "HTTP", with at least one such difference,
   - nothing else changes (probe count, other fields, other blocks), and
   - no attribute becomes unknown after apply.
 Anything else fails, including TCP -> HTTP or null -> TCP. Never hide the discrepancy with
@@ -48,7 +48,7 @@ def _strip_known_transport(before, after):
                     b_t, a_t = b_probe.get("transport"), a_probe.get("transport")
                     if b_t == a_t:
                         continue
-                    if b_t is None and a_t == "HTTP":
+                    if b_t in (None, "") and a_t == "HTTP":
                         b_probe.pop("transport", None)
                         a_probe.pop("transport", None)
                         removed += 1
