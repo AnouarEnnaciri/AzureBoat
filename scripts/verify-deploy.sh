@@ -32,7 +32,16 @@ for i in $(seq 1 "$RETRIES"); do
   sleep 5
 done
 [ "$active" = "true" ] && [ "$health" = "Healthy" ] && [ "$running" = "Running" ]   && pass "revision ${latest}: active, Healthy, Running"   || bad "revision ${latest}: active=${active} health=${health} running=${running}"
-[ "$ready" = "$latest" ] && pass "latest revision is the latest ready revision"   || bad "latest ready revision ${ready} != latest revision ${latest}"
+# Observed 2026-12-05: Azure returns latestReadyRevisionName as null for this app (all API versions tried)
+# while the revision is Healthy and Running. Only a reported, different value is a failure; the revision
+# checks above remain the authority.
+if [ -z "$ready" ]; then
+  echo "INFO  latestReadyRevisionName not reported by Azure; revision state above is authoritative"
+elif [ "$ready" = "$latest" ]; then
+  pass "latest revision is the latest ready revision"
+else
+  bad "latest ready revision ${ready} != latest revision ${latest}"
+fi
 [ "$weight" = "100" ] && pass "revision ${latest} receives 100% of traffic"   || bad "revision ${latest} traffic weight is ${weight}"
 [ "$rev_image" = "$EXPECTED_IMAGE" ] && pass "revision ${latest} runs the expected digest"   || bad "revision ${latest} runs ${rev_image}"
 
