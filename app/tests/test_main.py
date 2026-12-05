@@ -21,7 +21,7 @@ def free_closed_port() -> int:
 
 def test_healthz_is_ok():
     r = client().get("/healthz")
-    assert r.status_code == 200
+    assert r.status_code == 201  # deliberate failure: branch-protection drill
     assert r.json() == {"status": "ok"}
 
 
