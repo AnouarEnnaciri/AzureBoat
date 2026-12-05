@@ -5,8 +5,8 @@ Statuses: `NOT STARTED`, `IN PROGRESS`, `DONE`, `BLOCKED`. Evidence levels: `LOC
 
 | Milestone | Status | Last update | Commit / run | Notes |
 |---|---|---|---|---|
-| AB0 — Audit, architecture, cost model | DONE | 2026-12-05 | `cda90c6` + docs commit | Acceptance checklist complete; PayRail leftovers kept, review before AB3 |
-| AB1 — Local foundation | IN PROGRESS | 2026-12-05 | | App, tests, Dockerfile, smoke script written; local runs pending |
+| AB0 — Audit, architecture, cost model | DONE | 2026-12-05 | `20cba2b`, `e4bc9e8` | Acceptance checklist complete; PayRail leftovers kept, review before AB3 |
+| AB1 — Local foundation | IN PROGRESS | 2026-12-05 | `140904d` + next commit | LOCAL: image built, smoke script ALL CHECKS PASSED (non-root uid 10001), 3 fault drills done; unit tests (8) only run in the assistant sandbox so far, owner run pending; explain-back pending |
 | AB2 — CI | NOT STARTED | | | |
 | AB3 — Terraform + first Azure deployment | NOT STARTED | | | |
 | AB4 — Identity, remote state, CD (OIDC) | NOT STARTED | | | |
@@ -18,7 +18,7 @@ Statuses: `NOT STARTED`, `IN PROGRESS`, `DONE`, `BLOCKED`. Evidence levels: `LOC
 
 ## AB0 acceptance checklist
 
-- [x] Local Git repository initialized, first commit made (by the owner) — `cda90c6`, 2026-12-05
+- [x] Local Git repository initialized, first commit made (by the owner) — `20cba2b`, 2026-12-05
 - [x] Tool versions recorded (table below)
 - [x] Azure offer type, state and spending limit recorded (no IDs) — Azure for Students, Enabled, spending limit On, 2026-12-05
 - [x] Remaining credit and expiry recorded (values kept private, not published; self-reported, 2026-12-05)
