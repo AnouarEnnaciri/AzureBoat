@@ -7,7 +7,7 @@ Statuses: `NOT STARTED`, `IN PROGRESS`, `DONE`, `BLOCKED`. Evidence levels: `LOC
 |---|---|---|---|---|
 | AB0 — Audit, architecture, cost model | DONE | 2026-12-05 | `21e2e07`, `8c7125e` | Acceptance checklist complete; PayRail leftovers kept, review before AB3 |
 | AB1 — Local foundation | DONE | 2026-12-05 | `afac58d`…`27dfb03` | LOCAL: image built, smoke script ALL CHECKS PASSED (non-root uid 10001), 3 fault drills recorded, self-check 3/3. Caveat: the 8 unit tests have run only in a sandbox, not yet on the owner machine; first CI run happens in AB2 |
-| AB2 — CI | IN PROGRESS | 2026-12-05 | `7a76479`, [run 47555181904](https://github.com/AnouarEnnaciri/AzureBoat/actions/runs/47555181904) | CI: first green run on `main` (tests, image smoke + Trivy, Terraform validate + Trivy config, Gitleaks, GHCR publish). Image `ghcr.io/anouarennaciri/azureboat-smoke@sha256:472c03cc42ec2ecb2aa26c05169077f48c871d273b83d357da2c2c67d518360b`, anonymous pull OK. Earlier red runs: script not executable (fixed in git mode), fixable Debian HIGH CVEs (fixed with `apt-get upgrade` in the image). Pending: branch protection, green PR run, deliberately red PR blocked |
+| AB2 — CI | DONE | 2026-12-05 | `7a76479`, `e106dda` | CI: first green `main` run [47555181904](https://github.com/AnouarEnnaciri/AzureBoat/actions/runs/47555181904), published `ghcr.io/anouarennaciri/azureboat-smoke@sha256:472c03cc42ec2ecb2aa26c05169077f48c871d273b83d357da2c2c67d518360b` (anonymous pull OK). Branch protection on `main`: 4 required checks, admins included, no reviewer. Red PR [#2 run 47561297444](https://github.com/AnouarEnnaciri/AzureBoat/actions/runs/47561297444) blocked (merge refused by base branch policy); same PR green after fix [run 47561350460](https://github.com/AnouarEnnaciri/AzureBoat/actions/runs/47561350460), merged; `main` green [47561484586](https://github.com/AnouarEnnaciri/AzureBoat/actions/runs/47561484586). No `id-token` anywhere; `packages: write` only on publish (push to `main` only). See AB2 checklist |
 | AB3 — Terraform + first Azure deployment | NOT STARTED | | | |
 | AB4 — Identity, remote state, CD (OIDC) | NOT STARTED | | | |
 | AB5 — Networking | NOT STARTED | | | |
@@ -28,6 +28,16 @@ Statuses: `NOT STARTED`, `IN PROGRESS`, `DONE`, `BLOCKED`. Evidence levels: `LOC
 - [x] Sensitive-content review clean (detect-secrets + pattern search: no IDs, emails, keys; scratch/ is git-ignored), 2026-12-05. Repeat before the repo is made public
 - [x] Self-check questions done: 5 of 5 answered correctly, 2026-12-05
 - [x] Confirmed: no Azure resource created, modified or deleted during AB0 (only read commands; one read-only Cost Management query)
+
+## AB2 acceptance checklist
+
+- [x] Repository public on GitHub; Gitleaks v8.30.1 full-history scan clean locally before publishing, 2026-12-05
+- [x] `ci.yml`: unit tests, image build + smoke + Trivy, Terraform fmt/validate + Trivy config, Gitleaks, GHCR publish on `main`
+- [x] Dependabot active (actions, pip, docker)
+- [x] One green PR run and one deliberately red PR blocked by branch protection (PR #2), 2026-12-05
+- [x] Image digest recorded; manifest fetched anonymously (HTTP 200)
+- [x] No job that runs on `pull_request` gets `id-token` or `packages: write`
+- [ ] Self-check questions (why the PR workflow can't reach Azure; why digests matter): not done yet
 
 ## Tool versions (owner's machine)
 
