@@ -6,8 +6,8 @@ Statuses: `NOT STARTED`, `IN PROGRESS`, `DONE`, `BLOCKED`. Evidence levels: `LOC
 | Milestone | Status | Last update | Commit / run | Notes |
 |---|---|---|---|---|
 | AB0 — Audit, architecture, cost model | DONE | 2026-12-05 | `20cba2b`, `e4bc9e8` | Acceptance checklist complete; PayRail leftovers kept, review before AB3 |
-| AB1 — Local foundation | IN PROGRESS | 2026-12-05 | `140904d` + next commit | LOCAL: image built, smoke script ALL CHECKS PASSED (non-root uid 10001), 3 fault drills done; unit tests (8) only run in the assistant sandbox so far, owner run pending; explain-back pending |
-| AB2 — CI | NOT STARTED | | | |
+| AB1 — Local foundation | DONE | 2026-12-05 | `140904d`, `c32bb9c` | LOCAL: image built, smoke script ALL CHECKS PASSED (non-root uid 10001), 3 fault drills recorded, self-check 3/3. Caveat: the 8 unit tests have run only in a sandbox, not yet on the owner machine; first CI run happens in AB2 |
+| AB2 — CI | IN PROGRESS | 2026-12-05 | | Workflow written, not yet run |
 | AB3 — Terraform + first Azure deployment | NOT STARTED | | | |
 | AB4 — Identity, remote state, CD (OIDC) | NOT STARTED | | | |
 | AB5 — Networking | NOT STARTED | | | |
