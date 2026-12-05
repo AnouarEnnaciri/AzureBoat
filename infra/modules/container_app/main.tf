@@ -41,11 +41,17 @@ resource "azurerm_container_app" "this" {
   resource_group_name          = var.resource_group_name
   container_app_environment_id = var.environment_id
   revision_mode                = "Single"
+  workload_profile_name        = "Consumption"
   tags                         = var.tags
 
   template {
     min_replicas = 0
     max_replicas = 1
+
+    http_scale_rule {
+      name                = "http-scaler"
+      concurrent_requests = "10"
+    }
 
     container {
       name   = "app"
@@ -78,12 +84,22 @@ resource "azurerm_container_app" "this" {
   ingress {
     external_enabled = true
     target_port      = var.target_port
-    transport        = "auto"
+    transport        = "http"
 
     traffic_weight {
       latest_revision = true
       percentage      = 100
     }
+  }
+
+  # The API returns these empty although they are applied (Single revision mode always sends all
+  # traffic to the latest revision), so without this every plan would show a false change.
+  lifecycle {
+    ignore_changes = [
+      ingress[0].traffic_weight,
+      template[0].cooldown_period_in_seconds,
+      template[0].polling_interval_in_seconds,
+    ]
   }
 }
 

@@ -26,8 +26,15 @@ resource "azurerm_container_app_environment" "lab" {
   name                       = "cae-azureboat-lab-frc"
   resource_group_name        = data.azurerm_resource_group.lab.name
   location                   = data.azurerm_resource_group.lab.location
+  logs_destination           = "log-analytics"
   log_analytics_workspace_id = azurerm_log_analytics_workspace.lab.id
   tags                       = local.tags
+
+  # Serverless Consumption profile only: billed per use, no Dedicated profiles (no management fee).
+  workload_profile {
+    name                  = "Consumption"
+    workload_profile_type = "Consumption"
+  }
 }
 
 module "smoke" {
@@ -39,8 +46,10 @@ module "smoke" {
   image               = var.image
   tags                = local.tags
 
-  env = {
-    APP_ENV      = "lab"
-    IMAGE_DIGEST = split("@", var.image)[1]
-  }
+  target_port = var.target_port
+
+  env = merge(
+    var.app_env == "" ? {} : { APP_ENV = var.app_env },
+    { IMAGE_DIGEST = split("@", var.image)[1] },
+  )
 }

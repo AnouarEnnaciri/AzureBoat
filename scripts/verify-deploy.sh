@@ -12,22 +12,28 @@ fail=0
 pass() { echo "PASS  $*"; }
 bad()  { echo "FAIL  $*"; fail=1; }
 
-q() { az resource show --resource-group "$RG" --name "$APP" \
-        --resource-type Microsoft.App/containerApps --query "$1" -o tsv; }
+q() { az containerapp show --resource-group "$RG" --name "$APP" --query "$1" -o tsv; }
 
 # --- Azure metadata ---
 image=$(q "properties.template.containers[0].image")
-[ "$image" = "$EXPECTED_IMAGE" ] && pass "configured image is the expected digest" \
-  || bad "configured image ${image} != ${EXPECTED_IMAGE}"
+[ "$image" = "$EXPECTED_IMAGE" ] && pass "configured image is the expected digest"   || bad "configured image ${image} != ${EXPECTED_IMAGE}"
 
+# The revision resource is the authority on health and traffic (the app's ingress.traffic is
+# empty in Single revision mode, where the latest revision always takes all traffic).
 latest=$(q "properties.latestRevisionName")
-ready=$(q "properties.latestReadyRevisionName")
-[ -n "$latest" ] && [ "$latest" = "$ready" ] && pass "latest revision ${latest} is ready" \
-  || bad "latest revision ${latest} is not the ready one (${ready})"
+# A new revision reports health "None" until its readiness probe has passed; wait for a verdict.
+for i in $(seq 1 "$RETRIES"); do
+  rev=$(az containerapp revision show --resource-group "$RG" --name "$APP" --revision "$latest"     --query "join(' ', [to_string(properties.active), properties.healthState, properties.runningState, to_string(properties.trafficWeight), properties.template.containers[0].image])" -o tsv)
+  read -r active health running weight rev_image <<<"$rev"
+  [ "$health" = "None" ] || break
+  sleep 5
+done
+[ "$active" = "true" ] && [ "$health" = "Healthy" ] && [ "$running" = "Running" ]   && pass "revision ${latest}: active, Healthy, Running"   || bad "revision ${latest}: active=${active} health=${health} running=${running}"
+[ "$weight" = "100" ] && pass "revision ${latest} receives 100% of traffic"   || bad "revision ${latest} traffic weight is ${weight}"
+[ "$rev_image" = "$EXPECTED_IMAGE" ] && pass "revision ${latest} runs the expected digest"   || bad "revision ${latest} runs ${rev_image}"
 
-traffic=$(q "properties.configuration.ingress.traffic[?latestRevision].weight | [0]")
-[ "$traffic" = "100" ] && pass "latest revision receives 100% of traffic" \
-  || bad "latest revision traffic weight is ${traffic}"
+probes=$(q "join(' ', properties.template.containers[0].probes[].join(':', [type, httpGet.path || 'no-http']))")
+[ "$probes" = "Liveness:/healthz Readiness:/readyz" ] && pass "HTTP probes: ${probes}"   || bad "probes are not HTTP /healthz + /readyz: ${probes}"
 
 fqdn=$(q "properties.configuration.ingress.fqdn")
 base="https://${fqdn}"
