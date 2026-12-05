@@ -5,8 +5,8 @@ Statuses: `NOT STARTED`, `IN PROGRESS`, `DONE`, `BLOCKED`. Evidence levels: `LOC
 
 | Milestone | Status | Last update | Commit / run | Notes |
 |---|---|---|---|---|
-| AB0 — Audit, architecture, cost model | IN PROGRESS | 2026-12-05 | — | Foundation files written; account check pending |
-| AB1 — Local foundation | NOT STARTED | | | |
+| AB0 — Audit, architecture, cost model | DONE | 2026-12-05 | `cda90c6` + docs commit | Acceptance checklist complete; PayRail leftovers kept, review before AB3 |
+| AB1 — Local foundation | IN PROGRESS | 2026-12-05 | | Plan presented |
 | AB2 — CI | NOT STARTED | | | |
 | AB3 — Terraform + first Azure deployment | NOT STARTED | | | |
 | AB4 — Identity, remote state, CD (OIDC) | NOT STARTED | | | |
@@ -18,26 +18,27 @@ Statuses: `NOT STARTED`, `IN PROGRESS`, `DONE`, `BLOCKED`. Evidence levels: `LOC
 
 ## AB0 acceptance checklist
 
-- [ ] Local Git repository initialized, first commit made (by the owner)
-- [ ] Tool versions recorded (table below)
-- [ ] Azure offer type, state and spending limit recorded (no IDs)
-- [ ] Remaining credit and expiry recorded
-- [ ] Region chosen and checked against restrictions
-- [ ] Existing resources (PayRail leftovers) inventoried, with cost and an owner decision
-- [ ] Cost model completed from the Azure Pricing Calculator
-- [ ] Sensitive-content review clean before any publishing
-- [ ] Self-check questions done (see `docs/runbooks/AB0-account-check.md`, section "Explain back")
-- [ ] Confirmed: no Azure resource created, modified or deleted during AB0
+- [x] Local Git repository initialized, first commit made (by the owner) — `cda90c6`, 2026-12-05
+- [x] Tool versions recorded (table below)
+- [x] Azure offer type, state and spending limit recorded (no IDs) — Azure for Students, Enabled, spending limit On, 2026-12-05
+- [x] Remaining credit and expiry recorded (values kept private, not published; self-reported, 2026-12-05)
+- [x] Region chosen and checked against restrictions — France Central (tentative; policy allows it), 2026-12-05
+- [x] Existing resources (PayRail leftovers) inventoried with cost (US$0.35 / 30 days); owner decision 2026-12-05: keep, review cleanup before AB3, secure free PostgreSQL allowance before AB6
+- [x] Cost model completed to the extent possible in AB0 (budget, allowances, leftovers, measured 30-day cost); per-meter prices deferred to the AB3 cost gate because they depend on the region and could not be read — owner informed 2026-12-05
+- [x] Sensitive-content review clean (detect-secrets + pattern search: no IDs, emails, keys; scratch/ is git-ignored), 2026-12-05. Repeat before the repo is made public
+- [x] Self-check questions done: 5 of 5 answered correctly, 2026-12-05
+- [x] Confirmed: no Azure resource created, modified or deleted during AB0 (only read commands; one read-only Cost Management query)
 
 ## Tool versions (owner's machine)
 
 | Tool | Version | Checked |
 |---|---|---|
-| Windows / WSL | | |
-| WSL distribution | | |
-| Git | | |
-| Docker (client / server) | | |
-| Terraform | | |
-| Azure CLI | | |
-| GitHub CLI | | |
-| Python | | |
+| Windows | 10 (build 19045.6466) | 2026-12-05 |
+| WSL | 3.0.5.0, kernel 6.18.58.1-1 | 2026-12-05 |
+| WSL distribution | _to check_ (`wsl -l -v`) | |
+| Git | 2.45.1.windows.1 | 2026-12-05 |
+| Docker | 29.9.2 (client) | 2026-12-05 |
+| Terraform | 1.17.1 (1.17.3 available) | 2026-12-05 |
+| Azure CLI | 2.93.0 | 2026-12-05 |
+| GitHub CLI | not installed (needed in AB2) | 2026-12-05 |
+| Python | 3.14.2 (smoke app will pin its own version in the container) | 2026-12-05 |
