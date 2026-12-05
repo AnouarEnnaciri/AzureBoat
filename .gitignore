@@ -55,3 +55,11 @@ scratch/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# --- Internal documentation and agent files: kept locally, never published ---
+# README.md is the only Markdown file in this repository.
+*.md
+!/README.md
+docs/
+CLAUDE.md
+.claude/
