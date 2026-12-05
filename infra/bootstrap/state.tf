@@ -1,8 +1,7 @@
 # Remote state for infra/envs/lab, and a private container for saved plans awaiting approval.
 # Entra ID only: Shared Key authorization is disabled, which also blocks account-key-signed SAS
-# (account and service SAS). User delegation SAS still works: any principal holding a blob data role
-# (Storage Blob Data Contributor includes generateUserDelegationKey) can mint one, valid at most 7 days
-# and never broader than that principal's own access. Blobs are never public.
+# (account and service SAS). User delegation SAS needs generateUserDelegationKey at account scope,
+# which the container-scoped role assignments below do not grant. Blobs are never public.
 
 resource "random_string" "state_suffix" {
   length  = 6

@@ -93,7 +93,7 @@ private.
 |---|---|
 | `rg-azureboat-lab-frc` | Workload group. Teardown empties it but keeps it, with its role assignments. |
 | `rg-azureboat-tfstate-frc` | State storage and identities. |
-| Storage account `stazboattf<suffix>` | Containers `tfstate` and `plans`. Entra ID only (Shared Key off, so no account-key SAS; user delegation SAS remain possible for holders of a blob data role, max 7 days), TLS 1.2, private, blob versioning, plans auto-deleted after a day. |
+| Storage account `stazboattf<suffix>` | Containers `tfstate` and `plans`. Entra ID only (Shared Key off, so no account-key SAS), TLS 1.2, private, blob versioning, plans auto-deleted after a day. |
 | `id-azureboat-plan` | Federated with Environment `lab-plan`. `Reader` on the lab group, blob data access to both containers. |
 | `id-azureboat-deploy` | Federated with Environment `lab`. `Contributor` on the lab group, blob data access to both containers. |
 
@@ -106,9 +106,9 @@ and the plan job uploads the saved plan. Consequences and limits:
   recovery, and any resulting change still needs an approved apply.
 - It could replace a saved plan blob, but the apply job refuses any file whose SHA-256 differs from the hash
   the plan job reported.
-- With that role it could also mint a user delegation SAS (up to 7 days) for state and plans, so a
-  compromised job could keep read/write access to them after it ends. Revoke by rotating the user delegation
-  keys (`az storage account revoke-delegation-keys`).
+- It cannot mint SAS tokens: Shared Key is off (no account-key SAS), and requesting a user delegation key
+  (`generateUserDelegationKey`) is an account-level action that container-scoped role assignments do not
+  grant. Its access ends when its Entra access token expires.
 - It cannot change Azure resources or grant roles, and only jobs in Environment `lab-plan` on `main` can
   obtain it.
 
