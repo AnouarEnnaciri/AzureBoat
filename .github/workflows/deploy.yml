@@ -94,7 +94,7 @@ jobs:
         id: plan
         run: |
           set -euo pipefail
-          terraform -chdir="$TF_DIR" plan -input=false -out=tfplan
+          terraform -chdir="$TF_DIR" plan -input=false -out=tfplan 2>&1 | ./scripts/redact-arm-ids.sh
           sha=$(sha256sum "$TF_DIR/tfplan" | cut -d' ' -f1)
           echo "sha256=${sha}" >> "$GITHUB_OUTPUT"
           {
@@ -147,7 +147,9 @@ jobs:
       - name: terraform apply of exactly that plan
         # A saved plan is never re-planned. If state changed since the plan, Terraform refuses it
         # ("Saved plan is stale"): run the workflow again.
-        run: terraform -chdir="$TF_DIR" apply -input=false tfplan
+        run: |
+          set -euo pipefail
+          terraform -chdir="$TF_DIR" apply -input=false tfplan 2>&1 | ./scripts/redact-arm-ids.sh
       - name: Delete the saved plan
         if: always() && steps.fetch.outcome == 'success'
         run: |
@@ -182,6 +184,6 @@ jobs:
       - name: Idempotence (only the known probe-transport read-back is tolerated)
         run: |
           set -euo pipefail
-          terraform -chdir="$TF_DIR" plan -input=false -out="$RUNNER_TEMP/check.tfplan"
+          terraform -chdir="$TF_DIR" plan -input=false -out="$RUNNER_TEMP/check.tfplan" 2>&1 | ./scripts/redact-arm-ids.sh
           terraform -chdir="$TF_DIR" show -json "$RUNNER_TEMP/check.tfplan" > "$RUNNER_TEMP/check.json"
           python3 scripts/check-plan-drift.py "$RUNNER_TEMP/check.json"

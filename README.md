@@ -149,7 +149,9 @@ Nothing sensitive reaches public logs or artifacts: no workflow uploads GitHub a
 does); saved plans live only in the private `plans` container; the plan text shown is `terraform show`, which
 masks values marked sensitive (for example the Log Analytics keys); the JSON plan used for the drift check,
 which does contain sensitive values, stays in the runner's temporary directory and only resource addresses
-are printed; subscription and tenant IDs are GitHub secrets (masked in logs) and redacted from the summary.
+are printed; subscription and tenant IDs are GitHub secrets (masked in logs) and redacted from the summary;
+Terraform output passes through `scripts/redact-arm-ids.sh`, which also removes the truncated subscription IDs
+of progress lines that masking misses.
 
 Both workflows share the concurrency group `azureboat-lab` with `queue: max`: runs wait in order and none
 is dropped. Pull requests never get an Azure token. User input reaches scripts only through `env:`.
