@@ -24,6 +24,7 @@ resource "azurerm_log_analytics_workspace" "lab" {
 
 module "network" {
   source = "../../modules/network"
+  count  = var.enable_vnet ? 1 : 0
 
   vnet_name            = "vnet-azureboat-lab-frc"
   nsg_name             = "nsg-azureboat-lab-aca-frc"
@@ -33,19 +34,19 @@ module "network" {
   tags                 = local.tags
 }
 
-# An environment's network type cannot change: moving it into the VNet replaces it and its apps.
+# An environment's network type cannot change: toggling enable_vnet replaces it and its apps.
 resource "azurerm_container_app_environment" "lab" {
   name                       = "cae-azureboat-lab-frc"
   resource_group_name        = data.azurerm_resource_group.lab.name
   location                   = data.azurerm_resource_group.lab.location
   logs_destination           = "log-analytics"
   log_analytics_workspace_id = azurerm_log_analytics_workspace.lab.id
-  infrastructure_subnet_id   = module.network.aca_subnet_id
+  infrastructure_subnet_id   = var.enable_vnet ? module.network[0].aca_subnet_id : null
   tags                       = local.tags
 
-  # The platform creates this group for the load balancer and public IPs it manages (billed). It is
-  # named here so that teardown can prove it is gone (scripts/teardown-check.sh).
-  infrastructure_resource_group_name = "rg-azureboat-lab-infra-frc"
+  # With a VNet the platform creates this group for the load balancer and public IPs it manages (billed).
+  # It is named here so that teardown can prove it is gone (scripts/teardown-check.sh).
+  infrastructure_resource_group_name = var.enable_vnet ? "rg-azureboat-lab-infra-frc" : null
 
   # Serverless Consumption profile only: billed per use, no Dedicated profiles (no management fee).
   workload_profile {
