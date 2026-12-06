@@ -37,6 +37,12 @@ variable "external_ingress" {
   default     = true
 }
 
+variable "min_replicas" {
+  description = "0 = scale to zero."
+  type        = number
+  default     = 0
+}
+
 variable "cpu" {
   type    = number
   default = 0.25
@@ -106,7 +112,7 @@ resource "azurerm_container_app" "this" {
   }
 
   template {
-    min_replicas = 0
+    min_replicas = var.min_replicas
     max_replicas = 1
 
     http_scale_rule {

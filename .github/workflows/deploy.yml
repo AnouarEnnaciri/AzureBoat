@@ -11,6 +11,28 @@ on:
         description: "Digest from the CI publish job summary (sha256:<64 hex>)"
         required: true
         type: string
+      payrail_mode:
+        description: "PayRail: off (default) or demo (non-VNet, Neon Free PostgreSQL)"
+        required: false
+        type: choice
+        options: [off, demo]
+        default: off
+      payrail_backend_digest:
+        description: "PayRail backend digest (sha256:<64 hex>), required with demo"
+        required: false
+        type: string
+        default: ""
+      payrail_frontend_digest:
+        description: "PayRail frontend digest (sha256:<64 hex>), required with demo"
+        required: false
+        type: string
+        default: ""
+      payrail_min_replicas:
+        description: "0 = scale to zero (default); 1 = no cold start during an active demo"
+        required: false
+        type: choice
+        options: ["0", "1"]
+        default: "0"
 
 permissions:
   contents: read
@@ -30,4 +52,8 @@ jobs:
     with:
       image_digest: ${{ inputs.image_digest }}
       auto_rollback: true
+      payrail_mode: ${{ inputs.payrail_mode }}
+      payrail_backend_digest: ${{ inputs.payrail_backend_digest }}
+      payrail_frontend_digest: ${{ inputs.payrail_frontend_digest }}
+      payrail_min_replicas: ${{ inputs.payrail_min_replicas }}
     secrets: inherit

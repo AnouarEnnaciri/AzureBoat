@@ -29,14 +29,14 @@ sleep() { :; }
 """
 
 
-def run(image=GOOD, revisions="", version=""):
+def run(image=GOOD, revisions="", version="", **extra_env):
     with tempfile.TemporaryDirectory() as tmp:
         stub = pathlib.Path(tmp) / "fake.sh"
         stub.write_text(FAKE, encoding="utf-8", newline="\n")
         log = pathlib.Path(tmp) / "calls.log"
         log.touch()
         env = dict(os.environ, BASH_ENV=stub.as_posix(), FAKE_LOG=log.as_posix(), FAKE_REVISIONS=revisions,
-                   FAKE_VERSION=version, RETRIES="2")
+                   FAKE_VERSION=version, RETRIES="2", **extra_env)
         result = subprocess.run([shutil.which("bash"), _SCRIPT.as_posix(), image], env=env,
                                 capture_output=True, text=True, timeout=60)
         return result, log.read_text(encoding="utf-8")
@@ -57,6 +57,14 @@ class ShiftTraffic(unittest.TestCase):
         self.assertIn("--revision-weight app--newer=100", calls)
         self.assertIn("PASS  traffic 100% -> app--newer", result.stdout)
         self.assertIn("PASS  /version reports", result.stdout)
+
+    def test_version_check_can_be_skipped_for_apps_without_one(self):
+        # PayRail: the backend is internal and has no /version; only the revision traffic changes.
+        result, calls = run(revisions=row("app--good", "true", "2026-12-01T10:00:00Z", GOOD), VERIFY_VERSION="0")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("--revision-weight app--good=100", calls)
+        self.assertNotIn("curl", calls)
+        self.assertNotIn("/version", result.stdout)
 
     def test_no_active_revision_with_the_image_changes_nothing(self):
         result, calls = run(revisions=row("app--bad", "true", "2026-12-03T10:00:00Z", BAD)

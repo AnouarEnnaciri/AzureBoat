@@ -1,0 +1,12 @@
+// PayRail: why a revision does not become healthy (probe failures, image pulls, restarts, scale events) next to
+// the backend's own startup output (Flyway, pool, Tomcat). A sleeping Neon database shows as slow startup, a
+// wrong credential or certificate as repeated restarts.
+union
+  (ContainerAppSystemLogs_CL
+   | where ContainerAppName_s startswith "ca-azureboat-payrail" and (Type_s == "Warning" or Reason_s has_any ("Pull", "BackOff", "Terminated", "Failed", "Scal"))
+   | project TimeGenerated, app = ContainerAppName_s, RevisionName_s, source = "system", detail = strcat(Reason_s, ": ", Log_s)),
+  (ContainerAppConsoleLogs_CL
+   | where ContainerAppName_s == "ca-azureboat-payrail-api" and Log_s has_any ("Flyway", "HikariPool", "Started BackendApplication", "Tomcat started")
+   | project TimeGenerated, app = ContainerAppName_s, RevisionName_s, source = Stream_s, detail = substring(Log_s, 0, 300))
+| order by TimeGenerated desc
+| take 100

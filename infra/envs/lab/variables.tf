@@ -65,35 +65,97 @@ variable "block_outbound_https" {
   }
 }
 
-variable "enable_payrail" {
-  description = "AB6: deploy PayRail (backend, frontend, private PostgreSQL). Needs enable_vnet. Billed: PostgreSQL, private DNS zone."
-  type        = bool
-  default     = false
+variable "payrail_mode" {
+  description = "PayRail deployment: off (default), demo (non-VNet, external Neon Free PostgreSQL) or private (Azure PostgreSQL in the VNet; needs enable_vnet)."
+  type        = string
+  default     = "off"
 
   validation {
-    condition     = !var.enable_payrail || var.enable_vnet
-    error_message = "enable_payrail needs enable_vnet = true (PostgreSQL is private-access only)."
+    condition     = contains(["off", "demo", "private"], var.payrail_mode)
+    error_message = "payrail_mode must be off, demo or private."
+  }
+
+  validation {
+    condition     = var.payrail_mode != "private" || var.enable_vnet
+    error_message = "payrail_mode = private needs enable_vnet = true (PostgreSQL is private-access only)."
   }
 }
 
 variable "payrail_backend_image" {
-  description = "PayRail backend image pinned by digest (registry/repo@sha256:<64 hex>). Required with enable_payrail."
+  description = "PayRail backend image pinned by digest (registry/repo@sha256:<64 hex>). Required unless payrail_mode is off."
   type        = string
   default     = ""
 
   validation {
-    condition     = !var.enable_payrail || can(regex("^[a-z0-9./_-]+@sha256:[a-f0-9]{64}$", var.payrail_backend_image))
-    error_message = "payrail_backend_image must be pinned by digest when enable_payrail is true."
+    condition     = var.payrail_mode == "off" || can(regex("^[a-z0-9./_-]+@sha256:[a-f0-9]{64}$", var.payrail_backend_image))
+    error_message = "payrail_backend_image must be pinned by digest when PayRail is enabled."
   }
 }
 
 variable "payrail_frontend_image" {
-  description = "PayRail frontend image pinned by digest. Required with enable_payrail."
+  description = "PayRail frontend image pinned by digest. Required unless payrail_mode is off."
   type        = string
   default     = ""
 
   validation {
-    condition     = !var.enable_payrail || can(regex("^[a-z0-9./_-]+@sha256:[a-f0-9]{64}$", var.payrail_frontend_image))
-    error_message = "payrail_frontend_image must be pinned by digest when enable_payrail is true."
+    condition     = var.payrail_mode == "off" || can(regex("^[a-z0-9./_-]+@sha256:[a-f0-9]{64}$", var.payrail_frontend_image))
+    error_message = "payrail_frontend_image must be pinned by digest when PayRail is enabled."
+  }
+}
+
+variable "payrail_min_replicas" {
+  description = "Minimum replicas of both PayRail apps: 0 (scale to zero, default) or 1 (active demo, no cold start)."
+  type        = number
+  default     = 0
+
+  validation {
+    condition     = contains([0, 1], var.payrail_min_replicas)
+    error_message = "payrail_min_replicas must be 0 or 1."
+  }
+}
+
+# Neon (demo mode). All four are sensitive and come from GitHub secrets, never from a tfvars file.
+variable "neon_host" {
+  description = "Neon direct (non-pooled) endpoint host of the demo branch."
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  validation {
+    condition     = var.payrail_mode != "demo" || endswith(var.neon_host, ".neon.tech")
+    error_message = "neon_host must be a *.neon.tech host name when payrail_mode is demo."
+  }
+}
+
+variable "neon_database" {
+  type      = string
+  default   = ""
+  sensitive = true
+
+  validation {
+    condition     = var.payrail_mode != "demo" || length(var.neon_database) > 0
+    error_message = "neon_database is required when payrail_mode is demo."
+  }
+}
+
+variable "neon_user" {
+  type      = string
+  default   = ""
+  sensitive = true
+
+  validation {
+    condition     = var.payrail_mode != "demo" || length(var.neon_user) > 0
+    error_message = "neon_user is required when payrail_mode is demo."
+  }
+}
+
+variable "neon_password" {
+  type      = string
+  default   = ""
+  sensitive = true
+
+  validation {
+    condition     = var.payrail_mode != "demo" || length(var.neon_password) > 0
+    error_message = "neon_password is required when payrail_mode is demo."
   }
 }
