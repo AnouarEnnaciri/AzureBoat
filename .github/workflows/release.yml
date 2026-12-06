@@ -158,6 +158,29 @@ jobs:
         run: |
           [[ "$TF_VAR_expires" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] ||
             { echo "::error::repository variable LAB_EXPIRES must be YYYY-MM-DD"; exit 1; }
+      - name: Check the Neon secrets (demo mode; only presence and shape are reported, never a value)
+        if: inputs.payrail_mode == 'demo'
+        env:
+          NEON_HOST: ${{ secrets.NEON_HOST }}
+          NEON_DATABASE: ${{ secrets.NEON_DATABASE }}
+          NEON_USER: ${{ secrets.NEON_USER }}
+          NEON_PASSWORD: ${{ secrets.NEON_PASSWORD }}
+        run: |
+          set -euo pipefail
+          ok=1
+          for name in NEON_HOST NEON_DATABASE NEON_USER NEON_PASSWORD; do
+            v="${!name}"
+            if [ -z "$v" ]; then
+              echo "::error::${name} is empty or not set in the Environment lab-plan"; ok=0
+            elif [[ "$v" =~ [[:space:]] ]]; then
+              echo "::error::${name} contains whitespace or a newline"; ok=0
+            else
+              echo "${name}: set"
+            fi
+          done
+          [[ "$NEON_HOST" == *.neon.tech ]] || { echo "::error::NEON_HOST must be a *.neon.tech host name (no scheme, port or path)"; ok=0; }
+          [[ "$NEON_HOST" != *-pooler* ]] || { echo "::error::NEON_HOST is the pooled endpoint: use the direct one (Flyway needs it)"; ok=0; }
+          [ "$ok" = 1 ]
       - uses: ./.github/actions/terraform-azure
         with:
           state-account: ${{ env.STATE_ACCOUNT }}
