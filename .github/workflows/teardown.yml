@@ -3,6 +3,7 @@
 # The lab resource group and its role assignments are kept (bootstrap-owned), so the pipeline can
 # always recreate the environment. Same concurrency group as deploy: runs queue, none is dropped.
 name: teardown
+run-name: "teardown"
 
 on:
   workflow_dispatch:

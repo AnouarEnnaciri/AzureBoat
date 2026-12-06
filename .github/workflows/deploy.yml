@@ -3,6 +3,7 @@
 # fails, release.yml dispatches rollback.yml with the digest that was running before.
 # Deploy, rollback and teardown share one concurrency group: runs queue in order, none is dropped.
 name: deploy
+run-name: "deploy | mode=${{ inputs.payrail_mode }} | min=${{ inputs.payrail_min_replicas }} | smoke=${{ inputs.image_digest }} | api=${{ inputs.payrail_backend_digest }} | web=${{ inputs.payrail_frontend_digest }}"
 
 on:
   workflow_dispatch:

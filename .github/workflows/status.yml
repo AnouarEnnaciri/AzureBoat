@@ -1,0 +1,45 @@
+# Read-only snapshot of the lab (Azure resources, apps, revisions) for the dashboard. Runs after every deploy,
+# rollback and teardown, on demand, and every 6 hours. Uses the read-only plan identity; changes nothing.
+name: status
+
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: [deploy, rollback, teardown]
+    types: [completed]
+  schedule:
+    - cron: "17 */6 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: azureboat-status
+  cancel-in-progress: true
+
+jobs:
+  snapshot:
+    name: status snapshot
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: lab-plan
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Snapshot
+        env:
+          ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          set -euo pipefail
+          az config set extension.use_dynamic_install=yes_without_prompt --only-show-errors
+          ./scripts/status-snapshot.sh

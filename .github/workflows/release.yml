@@ -336,6 +336,22 @@ jobs:
           export PAYRAIL_ALPHA_PASSWORD="$alpha" PAYRAIL_OPS_PASSWORD="$ops"
           ./scripts/verify-payrail.sh "$url"
           ./scripts/verify-payrail-apps.sh "$TF_VAR_payrail_backend_image" "$TF_VAR_payrail_frontend_image"
+      - name: Publish the demo credentials, encrypted for the owner dashboard
+        if: inputs.payrail_mode != 'off'
+        env:
+          DASHBOARD_CRED_KEY: ${{ secrets.DASHBOARD_CRED_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DASHBOARD_CRED_KEY" ]; then echo "DASHBOARD_CRED_KEY not set: credentials not published"; exit 0; fi
+          out=$(terraform -chdir="$TF_DIR" output -json)
+          # Only the ciphertext reaches the log (AES-256, key = repository secret shared with the dashboard).
+          # The plaintext never leaves this step's memory.
+          jq -cn --argjson o "$out" '{
+              client: {user: "client.alpha@example.test", password: $o.payrail_demo_alpha_password.value},
+              ops: {user: "ops@example.test", password: $o.payrail_demo_ops_password.value}}' |
+            openssl enc -aes-256-cbc -pbkdf2 -iter 100000 -salt -base64 -A -pass env:DASHBOARD_CRED_KEY |
+            sed 's/^/CREDENTIALS_BLOB /'
+          echo
       - name: Idempotence (only the known probe-transport read-back is tolerated)
         run: |
           set -euo pipefail
