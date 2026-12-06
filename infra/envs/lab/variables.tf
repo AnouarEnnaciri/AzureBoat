@@ -41,6 +41,13 @@ variable "dependency_port" {
   default = 443
 }
 
+variable "alert_email" {
+  description = "Address for the replica restart alert; empty disables alerting (no billed alert resources)."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 variable "enable_vnet" {
   description = "Place the Container Apps environment in the lab VNet (billed load balancer and public IPs)."
   type        = bool

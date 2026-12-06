@@ -179,6 +179,7 @@ GitHub configuration (no client secret anywhere):
 | Environment | `lab-plan` | Deployment branch `main`; secret `AZURE_CLIENT_ID` = plan identity |
 | Environment | `lab` | Deployment branch `main`; required reviewer; secret `AZURE_CLIENT_ID` = deploy identity |
 | Repository secret | `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` | Identifiers, stored as secrets so public run logs mask them |
+| Repository secret | `LAB_ALERT_EMAIL` | Optional: restart alert recipient (a Terraform variable marked sensitive) |
 | Repository variable | `AZURE_TFSTATE_ACCOUNT` | Bootstrap output `tfstate_storage_account` |
 | Repository variable | `LAB_EXPIRES` | `YYYY-MM-DD` review date for lab tags |
 | Repository variable | `AZURE_PLAN_PRINCIPAL_ID`, `AZURE_DEPLOY_PRINCIPAL_ID` | Bootstrap outputs; teardown checks the exact role assignments |
@@ -227,6 +228,10 @@ one JSON line per request with a `request_id`. Saved queries in `ops/kql/`, run 
 | `startup-and-probes.kql` | why a revision is not healthy: probe failures, image pulls, restarts, fail-fast output |
 | `revision-timeline.kql` | platform events per revision |
 | `ingestion-delay.kql` | time until logs are queryable (observed p95 of 1.5 to 3 minutes) |
+
+Optional alert: if the repository secret `LAB_ALERT_EMAIL` is set, the lab gets an action group and a metric
+alert on replica restarts (`RestartCount` > 0 over 5 minutes; written, not yet applied); unset, no alert
+resource exists.
 
 ## Run the lab locally (owner)
 
