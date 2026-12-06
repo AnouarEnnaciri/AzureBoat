@@ -12,7 +12,7 @@ BASE="${1:?usage: verify-payrail.sh <base url>}"
 BASE="${BASE%/}"
 : "${PAYRAIL_ALPHA_PASSWORD:?set PAYRAIL_ALPHA_PASSWORD}"
 : "${PAYRAIL_OPS_PASSWORD:?set PAYRAIL_OPS_PASSWORD}"
-RETRIES="${RETRIES:-40}"
+RETRIES="${RETRIES:-30}"
 ALPHA_USER="client.alpha@example.test"
 OPS_USER="ops@example.test"
 fail=0
@@ -41,7 +41,7 @@ basic_file "$OPS_USER" "$PAYRAIL_OPS_PASSWORD" "$TMP/ops"
 # status FILE METHOD PATH [curl args...]: HTTP status code ("000" when the request itself failed).
 status() {
   local hdr="$1" method="$2" path="$3"; shift 3
-  curl -s -o /dev/null -w '%{http_code}' --max-time 60 -X "$method" -H "@$TMP/$hdr" "$@" "$BASE$path" || true
+  curl -s -o /dev/null -w '%{http_code}' --max-time 20 -X "$method" -H "@$TMP/$hdr" "$@" "$BASE$path" || true
 }
 # body FILE PATH [curl args...]
 body() {
@@ -58,6 +58,7 @@ code=""
 for i in $(seq 1 "$RETRIES"); do
   code="$(status anon GET /actuator/health)"
   [ "$code" = 200 ] && break
+  echo "INFO  waiting for the application (attempt ${i}/${RETRIES}, last status ${code})"
   sleep 5
 done
 check "GET /actuator/health -> 200 through the frontend (attempt ${i}; TLS verified for https)" [ "$code" = 200 ]

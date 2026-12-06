@@ -140,6 +140,17 @@ resource "azurerm_container_app" "this" {
         }
       }
 
+      # Container Apps does not create a revision when only a secret changes, so a running replica would keep the
+      # old value. A short fingerprint of all secrets as a plain env var makes a secret change a template change
+      # (new revision). Not reversible: the secrets include high-entropy passwords.
+      dynamic "env" {
+        for_each = length(var.secrets) == 0 ? [] : [1]
+        content {
+          name  = "SECRETS_FINGERPRINT"
+          value = substr(nonsensitive(sha256(jsonencode(var.secrets))), 0, 12)
+        }
+      }
+
       dynamic "env" {
         for_each = var.secret_env
         content {
