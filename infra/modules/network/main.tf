@@ -1,3 +1,14 @@
+terraform {
+  required_providers {
+    azapi = {
+      source = "Azure/azapi"
+    }
+    azurerm = {
+      source = "hashicorp/azurerm"
+    }
+  }
+}
+
 variable "vnet_name" {
   type = string
 }
@@ -42,22 +53,6 @@ resource "azurerm_virtual_network" "this" {
   location            = var.location
   address_space       = [var.address_space]
   tags                = var.tags
-}
-
-resource "azurerm_subnet" "aca" {
-  name                 = "snet-aca"
-  resource_group_name  = var.resource_group_name
-  virtual_network_name = azurerm_virtual_network.this.name
-  address_prefixes     = [var.aca_subnet_prefix]
-
-  delegation {
-    name = "container-apps"
-
-    service_delegation {
-      name    = "Microsoft.App/environments"
-      actions = ["Microsoft.Network/virtualNetworks/subnets/join/action"]
-    }
-  }
 }
 
 # Rules Microsoft documents for a workload profiles environment. The default NSG rules stay in place
@@ -152,12 +147,26 @@ resource "azurerm_network_security_group" "aca" {
   }
 }
 
-resource "azurerm_subnet_network_security_group_association" "aca" {
-  subnet_id                 = azurerm_subnet.aca.id
-  network_security_group_id = azurerm_network_security_group.aca.id
+# Container Apps requires the singular "addressPrefix"; azurerm 5.x always sends "addressPrefixes" and
+# environment creation then fails with ManagedEnvironmentInvalidNetworkConfiguration.
+resource "azapi_resource" "aca_subnet" {
+  type      = "Microsoft.Network/virtualNetworks/subnets@2024-05-01"
+  name      = "snet-aca"
+  parent_id = azurerm_virtual_network.this.id
+
+  body = {
+    properties = {
+      addressPrefix = var.aca_subnet_prefix
+      delegations = [{
+        name       = "container-apps"
+        properties = { serviceName = "Microsoft.App/environments" }
+      }]
+      networkSecurityGroup = { id = azurerm_network_security_group.aca.id }
+    }
+  }
 }
 
 output "aca_subnet_id" {
-  description = "Subnet ID, available only once the NSG is associated."
-  value       = azurerm_subnet_network_security_group_association.aca.subnet_id
+  description = "ID of the delegated subnet, with the NSG attached."
+  value       = azapi_resource.aca_subnet.id
 }
