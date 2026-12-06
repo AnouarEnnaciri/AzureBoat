@@ -20,8 +20,7 @@ azr() {
   local attempt out
   for attempt in 1 2 3 4; do
     if out=$(az "$@"); then
-      printf '%s
-' "$out"
+      printf '%s\n' "$out"
       return 0
     fi
     echo "INFO  az read failed (attempt ${attempt}), retrying" >&2
