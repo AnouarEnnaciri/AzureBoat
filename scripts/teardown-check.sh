@@ -5,18 +5,22 @@
 #     (plan identity: Reader [+ the optional custom refresh role]; deploy identity: Contributor), so
 #     nothing was lost and nothing was added;
 #  3. (TEARDOWN_SCOPE=subscription, owner only) each pipeline identity holds exactly its expected
-#     role/scope pairs anywhere in the subscription, and no project=azureboat resource exists outside
-#     the lab and state groups.
+#     role/scope pairs anywhere in the subscription; the platform-managed group of the VNet
+#     environment (load balancer, public IPs: billed) is gone; no project=azureboat resource or
+#     resource group exists besides the lab and state groups.
 # TEARDOWN_SCOPE=rg (pipeline) skips 3: an identity scoped to the lab group cannot see beyond it, so
-# those checks would pass vacuously.
+# those checks would pass vacuously or fail on permissions.
 #
 # Required: PLAN_PRINCIPAL_ID, DEPLOY_PRINCIPAL_ID (bootstrap outputs).
 # Optional: PLAN_EXTRA_ROLE (name of the custom refresh role, if bootstrap created it),
-#           STATE_ACCOUNT (required for TEARDOWN_SCOPE=subscription).
+#           STATE_ACCOUNT (required for TEARDOWN_SCOPE=subscription),
+#           INFRA_RETRIES (checks for the managed group, 10 s apart; its deletion is asynchronous).
 set -euo pipefail
 
 RG="${RG:-rg-azureboat-lab-frc}"
 STATE_RG="${STATE_RG:-rg-azureboat-tfstate-frc}"
+INFRA_RG="${INFRA_RG:-rg-azureboat-lab-infra-frc}"
+INFRA_RETRIES="${INFRA_RETRIES:-30}"
 SCOPE="${TEARDOWN_SCOPE:-subscription}"
 PLAN_EXTRA_ROLE="${PLAN_EXTRA_ROLE:-}"
 fail=0
@@ -78,7 +82,8 @@ actual_rg=$(az role assignment list --scope "$rg_id" --fill-principal-name false
 report_set "role assignments on ${RG} are exactly the plan and deploy identities' roles" "$expected_rg" "$actual_rg"
 
 if [ "$SCOPE" = "rg" ]; then
-  echo "SKIP  per-identity and subscription-wide checks (identity scoped to ${RG}; run the full check locally)"
+  echo "SKIP  per-identity and subscription-wide checks, including the platform-managed group ${INFRA_RG}"
+  echo "      (identity scoped to ${RG}; run the full check locally)"
 else
   # --- 3a. Each pipeline identity holds exactly its expected role/scope pairs, nowhere else.
   : "${STATE_ACCOUNT:?STATE_ACCOUNT is required for TEARDOWN_SCOPE=subscription}"
@@ -102,7 +107,29 @@ ${containers}"
     "Contributor|${rg_id}
 ${containers}" "$(assignments_of "$DEPLOY_PRINCIPAL_ID")"
 
-  # --- 3b. Nothing project-tagged left outside the lab and bootstrap groups.
+  # --- 3b. The platform-managed group of the VNet environment is gone. Anything but "false" fails.
+  infra=""
+  for i in $(seq 1 "$INFRA_RETRIES"); do
+    infra=$(az group exists --name "$INFRA_RG")
+    [ "$infra" = "true" ] || break
+    [ "$i" -eq "$INFRA_RETRIES" ] || sleep 10
+  done
+  if [ "$infra" = "false" ]; then
+    echo "PASS  platform-managed group ${INFRA_RG} is gone"
+  else
+    echo "FAIL  platform-managed group ${INFRA_RG} still exists (or could not be read): its resources are billed"
+    fail=1
+  fi
+
+  # --- 3c. Nothing project-tagged left outside the lab and bootstrap groups. Environment tags are
+  # copied onto the managed group, so a leftover under another name shows up here too.
+  groups=$(az group list --tag project=azureboat --query "length([?name!='${RG}' && name!='${STATE_RG}'])" -o tsv)
+  if [ "$groups" -eq 0 ]; then
+    echo "PASS  no project=azureboat resource groups besides ${RG} and ${STATE_RG}"
+  else
+    echo "FAIL  ${groups} unexpected project=azureboat resource group(s)"
+    fail=1
+  fi
   others=$(az resource list --tag project=azureboat --query "length([?resourceGroup!='${RG}' && resourceGroup!='${STATE_RG}'])" -o tsv)
   if [ "$others" -eq 0 ]; then
     echo "PASS  no project=azureboat resources outside ${RG} and ${STATE_RG}"

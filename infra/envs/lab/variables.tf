@@ -29,3 +29,20 @@ variable "target_port" {
   type        = number
   default     = 8000
 }
+
+variable "dependency_host" {
+  description = "Optional TCP dependency checked by /readyz. An empty string disables the check."
+  type        = string
+  default     = ""
+}
+
+variable "dependency_port" {
+  type    = number
+  default = 443
+}
+
+variable "block_outbound_https" {
+  description = "Network fault drill: the NSG denies outbound TCP 443 to the internet."
+  type        = bool
+  default     = false
+}

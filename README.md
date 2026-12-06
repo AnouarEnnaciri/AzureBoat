@@ -3,10 +3,10 @@
 Provisioning, delivering, operating and recovering a containerized application on **Microsoft Azure**
 with **Terraform**, **Azure Container Apps** and **GitHub Actions** (OIDC, no stored cloud secrets).
 
-> **Status:** local foundation and CI are complete. The Terraform deployment to Azure Container Apps has been
-> applied, verified and torn down; nothing is left running between sessions. Continuous deployment with
-> OIDC is written but has not run against Azure yet.
-> This README only describes what has been built and verified.
+> **Status:** local foundation, CI, the Terraform deployment and the OIDC deploy/teardown pipeline have run
+> against Azure; the lab is torn down between sessions. The VNet integration is written and validated
+> statically, not yet applied.
+> This README describes what has been built and says what has not run.
 
 ## Status
 
@@ -16,8 +16,8 @@ with **Terraform**, **Azure Container Apps** and **GitHub Actions** (OIDC, no st
 | CI: tests, image build + smoke run, Trivy, Gitleaks, Terraform validation, GHCR publish by digest | Done |
 | Branch protection on `main` (all CI gates required) | Done |
 | Terraform-provisioned Azure Container Apps deployment (applied, verified, destroyed) | Done |
-| Remote Terraform state, OIDC identities, deploy/teardown workflows | Written and validated statically; not yet run on Azure |
-| VNet, subnet, NSG | Planned |
+| Remote Terraform state, OIDC identities, approved deploy/teardown workflows | Done |
+| VNet, delegated subnet, NSG, VNet-integrated environment | Written and validated statically; not yet applied |
 | Real workload (Spring Boot + private PostgreSQL) | Planned |
 | Observability, rollback, destroy/recreate | Planned |
 
@@ -27,8 +27,8 @@ with **Terraform**, **Azure Container Apps** and **GitHub Actions** (OIDC, no st
 app/                 smoke-test service (FastAPI), Dockerfile, unit tests
 scripts/             local-smoke.sh, verify-deploy.sh, inventory.sh, teardown-check.sh
 infra/bootstrap/     owner-run: resource groups, state storage, GitHub identities, role assignments
-infra/envs/lab/      lab environment: Log Analytics, Container Apps environment, smoke app
-infra/modules/       container_app module (digest-pinned image, ingress, probes, scaling)
+infra/envs/lab/      lab environment: Log Analytics, network, Container Apps environment, smoke app
+infra/modules/       container_app (digest-pinned image, ingress, probes, scaling), network (VNet, subnet, NSG)
 .github/workflows/   ci.yml, deploy.yml, teardown.yml
 .github/actions/     terraform-azure (OIDC sign-in + terraform init against remote state)
 .github/             dependabot.yml (actions, pip, docker)
@@ -166,6 +166,27 @@ GitHub configuration (no client secret anywhere):
 | Repository variable | `AZURE_PLAN_PRINCIPAL_ID`, `AZURE_DEPLOY_PRINCIPAL_ID` | Bootstrap outputs; teardown checks the exact role assignments |
 | Repository variable | `LAB_PLAN_EXTRA_ROLE` | Optional: name of the custom plan refresh role, once it exists |
 
+## Networking (not yet applied)
+
+| Resource | Setting |
+|---|---|
+| `vnet-azureboat-lab-frc` | `10.70.0.0/16` |
+| `snet-aca` | `10.70.0.0/27`, delegated to `Microsoft.App/environments` |
+| `nsg-azureboat-lab-aca-frc` | Inbound: load balancer probes. Outbound: subnet internal, Microsoft Container Registry, Azure Front Door, Azure DNS. Default rules are kept, so GHCR pulls work. |
+| `cae-azureboat-lab-frc` | VNet-integrated (external ingress, Consumption profile only) |
+
+- An environment's network type cannot change, so moving into the VNet replaces the environment and the app
+  (planned downtime). Creating the new one next to the old one is not possible here: the subscription allows
+  one Container Apps environment in the region.
+- The NSG does not restrict public ingress: an external environment receives it through a platform-managed
+  load balancer, not through the subnet.
+- The platform creates `rg-azureboat-lab-infra-frc` with a Standard load balancer and two public IPs. They
+  are **billed while the environment exists, even with the app scaled to zero** (about US$0.035/h at list
+  price). The pipeline identities cannot see that group, so after a teardown run the full local
+  `teardown-check.sh`, which fails if it still exists.
+- Fault drill variables: `dependency_host`/`dependency_port` (checked by `/readyz`) and
+  `block_outbound_https` (NSG denies outbound TCP 443 to the internet).
+
 ## Run the lab locally (owner)
 
 Prerequisites: Azure CLI signed in, `ARM_SUBSCRIPTION_ID` exported, Terraform 1.17. Never run while a
@@ -186,7 +207,8 @@ terraform -chdir=infra/envs/lab destroy && scripts/teardown-check.sh
 lab resource group still exists and is empty, and the role assignments made on it are exactly the expected
 identity/role pairs (none lost, none added). Run locally (`TEARDOWN_SCOPE=subscription`, the default) it also
 checks that each pipeline identity holds exactly its expected role/scope pairs across the subscription and
-that no project-tagged resource remains outside the lab and state groups. It needs `PLAN_PRINCIPAL_ID`,
+that the platform-managed network group is gone and no project-tagged resource or group remains besides the lab
+and state groups. It needs `PLAN_PRINCIPAL_ID`,
 `DEPLOY_PRINCIPAL_ID` and `STATE_ACCOUNT` from the bootstrap outputs.
 
 Known issue: azurerm 5.x reads the HTTP probe transport back as empty, so `plan` always proposes re-sending
@@ -207,7 +229,7 @@ accepts exactly this difference and nothing else.
   locking, versioning); never uploaded to GitHub.
 - **Resource groups:** created once by a bootstrap configuration together with role assignments. Workload
   teardown empties the lab group but keeps it, so the pipeline can always recreate the environment.
-- **Networking (later):** VNet with a delegated subnet and NSG; PostgreSQL Flexible Server with private access.
+- **Networking:** VNet with a delegated subnet and NSG; later, PostgreSQL Flexible Server with private access.
 
 ## Cost discipline
 
