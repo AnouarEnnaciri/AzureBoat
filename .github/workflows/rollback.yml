@@ -4,6 +4,7 @@
 # apply, verify) redeploys the digest so Terraform and Azure agree again. Never rolls back again itself.
 # Not covered: database or other state changes made by the failed release.
 name: rollback
+run-name: "rollback | mode=${{ inputs.payrail_mode }} | min=${{ inputs.payrail_min_replicas }} | smoke=${{ inputs.image_digest }} | api=${{ inputs.payrail_backend_digest }} | web=${{ inputs.payrail_frontend_digest }}"
 
 on:
   workflow_dispatch:
