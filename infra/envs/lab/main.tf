@@ -34,24 +34,45 @@ module "network" {
   tags                 = local.tags
 }
 
-# An environment's network type cannot change: toggling enable_vnet replaces it and its apps.
-resource "azurerm_container_app_environment" "lab" {
-  name                       = "cae-azureboat-lab-frc"
-  resource_group_name        = data.azurerm_resource_group.lab.name
-  location                   = data.azurerm_resource_group.lab.location
-  logs_destination           = "log-analytics"
-  log_analytics_workspace_id = azurerm_log_analytics_workspace.lab.id
-  infrastructure_subnet_id   = var.enable_vnet ? module.network[0].aca_subnet_id : null
-  tags                       = local.tags
+# Created with azapi to set environmentMode explicitly (API 2026-07-01; azurerm 5.x cannot): without it this
+# subscription creates Express environments, which reject multiple revision mode. An environment's mode and
+# network type cannot change: changing either, or enable_vnet, replaces it and its apps.
+resource "azapi_resource" "environment" {
+  type      = "Microsoft.App/managedEnvironments@2026-07-01"
+  name      = "cae-azureboat-lab-frc"
+  parent_id = data.azurerm_resource_group.lab.id
+  location  = data.azurerm_resource_group.lab.location
+  tags      = local.tags
 
-  # With a VNet the platform creates this group for the load balancer and public IPs it manages (billed).
-  # It is named here so that teardown can prove it is gone (scripts/teardown-check.sh).
-  infrastructure_resource_group_name = var.enable_vnet ? "rg-azureboat-lab-infra-frc" : null
+  body = {
+    properties = {
+      environmentMode = "WorkloadProfiles"
+      appLogsConfiguration = {
+        destination               = "log-analytics"
+        logAnalyticsConfiguration = { customerId = azurerm_log_analytics_workspace.lab.workspace_id }
+      }
+      # Serverless Consumption profile only: billed per use, no Dedicated profiles (no management fee).
+      workloadProfiles = [{ name = "Consumption", workloadProfileType = "Consumption" }]
+      # With a VNet the platform creates the named group for the load balancer and public IPs it manages
+      # (billed); it is named so that teardown can prove it is gone (scripts/teardown-check.sh).
+      vnetConfiguration           = var.enable_vnet ? { infrastructureSubnetId = module.network[0].aca_subnet_id } : null
+      infrastructureResourceGroup = var.enable_vnet ? "rg-azureboat-lab-infra-frc" : null
+    }
+  }
+  ignore_null_property = true
 
-  # Serverless Consumption profile only: billed per use, no Dedicated profiles (no management fee).
-  workload_profile {
-    name                  = "Consumption"
-    workload_profile_type = "Consumption"
+  # Write-only: the workspace key is sent but never stored in state or shown in plans.
+  sensitive_body = {
+    properties = {
+      appLogsConfiguration = {
+        logAnalyticsConfiguration = {
+          sharedKey = azurerm_log_analytics_workspace.lab.primary_shared_key
+        }
+      }
+    }
+  }
+  sensitive_body_version = {
+    "properties.appLogsConfiguration.logAnalyticsConfiguration.sharedKey" = "1"
   }
 }
 
@@ -60,7 +81,7 @@ module "smoke" {
 
   name                = "ca-azureboat-smoke"
   resource_group_name = data.azurerm_resource_group.lab.name
-  environment_id      = azurerm_container_app_environment.lab.id
+  environment_id      = azapi_resource.environment.id
   image               = var.image
   tags                = local.tags
 

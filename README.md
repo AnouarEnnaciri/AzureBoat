@@ -148,7 +148,9 @@ with that digest and never triggers another rollback. With `shift_traffic_first`
 moves all traffic to the newest active revision that already runs the digest (`scripts/shift-traffic.sh`,
 the only manual traffic change allowed) and checks `/version`; the release then makes Terraform and Azure
 agree again. The app uses multiple revision mode, so earlier revisions stay active at 0 % traffic and scale
-to zero. A rollback restores the image only: database or other state changes made by the failed release
+to zero. Multiple revision mode needs a standard environment: the environment is created with `azapi` and
+`environmentMode = "WorkloadProfiles"`, because without that field Azure created Express environments here,
+which reject it (`ExpressMultiRevisionModeNotSupported`). A rollback restores the image only: database or other state changes made by the failed release
 are not undone.
 
 `teardown.yml` (manual, `main` only, input must be exactly `destroy-lab`): saved destroy plan → approval →
