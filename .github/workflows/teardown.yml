@@ -100,7 +100,8 @@ jobs:
     name: destroy (approval required)
     needs: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Deleting a workload profiles environment took 20 min 22 s (2026-12-06).
+    timeout-minutes: 60
     environment: lab
     permissions:
       contents: read

@@ -19,8 +19,8 @@ with **Terraform**, **Azure Container Apps** and **GitHub Actions** (OIDC, no st
 | Remote Terraform state, OIDC identities, approved deploy/teardown workflows | Done |
 | VNet, delegated subnet, NSG, VNet-integrated environment | Written; off by default (`enable_vnet`), environment creation fails on Azure, cause not established |
 | Real workload (Spring Boot + private PostgreSQL) | Planned |
-| Rollback workflow, multiple revision mode | Written; drills pending |
-| Observability, destroy/recreate drill | Planned |
+| Rollback (automatic request on failed verify, emergency traffic shift), multiple revision mode | Done: rollback drills and timed destroy/recreate run on Azure |
+| Observability | Planned |
 
 ## Repository layout
 
