@@ -17,7 +17,7 @@ with **Terraform**, **Azure Container Apps** and **GitHub Actions** (OIDC, no st
 | Branch protection on `main` (all CI gates required) | Done |
 | Terraform-provisioned Azure Container Apps deployment (applied, verified, destroyed) | Done |
 | Remote Terraform state, OIDC identities, approved deploy/teardown workflows | Done |
-| VNet, delegated subnet, NSG, VNet-integrated environment | Written and validated statically; not yet applied |
+| VNet, delegated subnet, NSG, VNet-integrated environment | Written and validated statically; not yet verified on Azure |
 | Real workload (Spring Boot + private PostgreSQL) | Planned |
 | Observability, rollback, destroy/recreate | Planned |
 
@@ -166,7 +166,7 @@ GitHub configuration (no client secret anywhere):
 | Repository variable | `AZURE_PLAN_PRINCIPAL_ID`, `AZURE_DEPLOY_PRINCIPAL_ID` | Bootstrap outputs; teardown checks the exact role assignments |
 | Repository variable | `LAB_PLAN_EXTRA_ROLE` | Optional: name of the custom plan refresh role, once it exists |
 
-## Networking (not yet applied)
+## Networking (not yet verified on Azure)
 
 | Resource | Setting |
 |---|---|
@@ -175,6 +175,9 @@ GitHub configuration (no client secret anywhere):
 | `nsg-azureboat-lab-aca-frc` | Inbound: load balancer probes. Outbound: subnet internal, Microsoft Container Registry, Azure Front Door, Azure DNS. Default rules are kept, so GHCR pulls work. |
 | `cae-azureboat-lab-frc` | VNet-integrated (external ingress, Consumption profile only) |
 
+- The subnet is written with the `azapi` provider: Container Apps accepts only the singular `addressPrefix`,
+  while azurerm 5.x always sends `addressPrefixes` and environment creation then fails with
+  `ManagedEnvironmentInvalidNetworkConfiguration`.
 - An environment's network type cannot change, so moving into the VNet replaces the environment and the app
   (planned downtime). Creating the new one next to the old one is not possible here: the subscription allows
   one Container Apps environment in the region.
