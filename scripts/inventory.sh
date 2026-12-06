@@ -13,5 +13,13 @@ else
   echo "(does not exist)"
 fi
 
+INFRA_RG="${INFRA_RG:-rg-azureboat-lab-infra-frc}"
+echo "== Platform-managed group ${INFRA_RG} (VNet environment: load balancer and public IPs are billed)"
+if [ "$(az group exists --name "$INFRA_RG")" = "true" ]; then
+  az resource list --resource-group "$INFRA_RG" --query "[].{name:name, type:type}" -o table
+else
+  echo "(does not exist)"
+fi
+
 echo "== Resources tagged project=azureboat (whole subscription)"
 az resource list --tag project=azureboat --query "[].{name:name, type:type, group:resourceGroup}" -o table

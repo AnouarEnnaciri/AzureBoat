@@ -22,13 +22,30 @@ resource "azurerm_log_analytics_workspace" "lab" {
   tags                = local.tags
 }
 
+module "network" {
+  source = "../../modules/network"
+
+  vnet_name            = "vnet-azureboat-lab-frc"
+  nsg_name             = "nsg-azureboat-lab-aca-frc"
+  resource_group_name  = data.azurerm_resource_group.lab.name
+  location             = data.azurerm_resource_group.lab.location
+  block_outbound_https = var.block_outbound_https
+  tags                 = local.tags
+}
+
+# An environment's network type cannot change: moving it into the VNet replaces it and its apps.
 resource "azurerm_container_app_environment" "lab" {
   name                       = "cae-azureboat-lab-frc"
   resource_group_name        = data.azurerm_resource_group.lab.name
   location                   = data.azurerm_resource_group.lab.location
   logs_destination           = "log-analytics"
   log_analytics_workspace_id = azurerm_log_analytics_workspace.lab.id
+  infrastructure_subnet_id   = module.network.aca_subnet_id
   tags                       = local.tags
+
+  # The platform creates this group for the load balancer and public IPs it manages (billed). It is
+  # named here so that teardown can prove it is gone (scripts/teardown-check.sh).
+  infrastructure_resource_group_name = "rg-azureboat-lab-infra-frc"
 
   # Serverless Consumption profile only: billed per use, no Dedicated profiles (no management fee).
   workload_profile {
@@ -51,5 +68,9 @@ module "smoke" {
   env = merge(
     var.app_env == "" ? {} : { APP_ENV = var.app_env },
     { IMAGE_DIGEST = split("@", var.image)[1] },
+    var.dependency_host == "" ? {} : {
+      DEPENDENCY_HOST = var.dependency_host
+      DEPENDENCY_PORT = tostring(var.dependency_port)
+    },
   )
 }
