@@ -92,7 +92,8 @@ check "Flyway applied $n migrations (13 expected) as payrail_app" [ "$n" -ge 13 
 # shellcheck disable=SC2016
 BACKEND_URL="http://${BE}:8080" BACKEND_HOST="$BE" envsubst '${BACKEND_URL} ${BACKEND_HOST}' \
   <ops/payrail/frontend.nginx.conf.tpl >"$TMP/default.conf"
-check "old hard-coded backend host is gone from the rendered config" bash -c '! grep -q happystone "$1"' _ "$TMP/default.conf"
+absent() { ! grep -q "$1" "$2"; }
+check "old hard-coded backend host is gone from the rendered config" absent happystone "$TMP/default.conf"
 docker run -d --name "$FE" --network "$NET" -p "127.0.0.1:${FE_PORT}:8080" \
   -v "$TMP_ABS/default.conf:/etc/nginx/conf.d/default.conf:ro" "$FRONTEND_IMAGE" >/dev/null
 FB="http://127.0.0.1:${FE_PORT}"
