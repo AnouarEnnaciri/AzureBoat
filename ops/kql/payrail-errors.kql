@@ -1,0 +1,11 @@
+// PayRail: WARN/ERROR lines of both apps with the request correlation id (JSON logs of the backend; nginx lines
+// of the frontend are plain text). Look here first for database connection or TLS failures at startup.
+ContainerAppConsoleLogs_CL
+| where ContainerAppName_s startswith "ca-azureboat-payrail"
+| extend r = parse_json(Log_s)
+| where tostring(r.level) in ("ERROR", "WARN") or Log_s has_any ("[error]", "[emerg]")
+| project TimeGenerated, app = ContainerAppName_s, RevisionName_s, level = tostring(r.level),
+          logger = tostring(r.logger_name), correlation_id = tostring(r.correlation_id),
+          message = substring(coalesce(tostring(r.message), Log_s), 0, 300)
+| order by TimeGenerated desc
+| take 100

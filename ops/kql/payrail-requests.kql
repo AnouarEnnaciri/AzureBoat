@@ -1,0 +1,10 @@
+// PayRail: HTTP status classes per app in 5-minute buckets, from the backend's per-request log line.
+// A bad release or a database outage shows up as a wall of 5xx; correlation ids are in payrail-errors.kql.
+ContainerAppConsoleLogs_CL
+| where ContainerAppName_s == "ca-azureboat-payrail-api" and Log_s has "http request completed"
+| extend r = parse_json(Log_s)
+| parse tostring(r.message) with "http request completed method=" method " status=" status:int " duration_ms=" duration_ms:long
+| summarize requests = count(), client_4xx = countif(status between (400 .. 499)), server_5xx = countif(status >= 500),
+            p95_ms = percentile(duration_ms, 95)
+    by bin(TimeGenerated, 5m), RevisionName_s
+| order by TimeGenerated desc

@@ -19,6 +19,26 @@ on:
         required: false
         type: boolean
         default: false
+      payrail_mode:
+        description: "off | demo (non-VNet, Neon Free PostgreSQL)"
+        required: false
+        type: string
+        default: "off"
+      payrail_backend_digest:
+        description: "PayRail backend digest (sha256:<64 hex>); required with payrail_mode demo"
+        required: false
+        type: string
+        default: ""
+      payrail_frontend_digest:
+        description: "PayRail frontend digest (sha256:<64 hex>); required with payrail_mode demo"
+        required: false
+        type: string
+        default: ""
+      payrail_min_replicas:
+        description: "0 = scale to zero (default), 1 = no cold start during a demo"
+        required: false
+        type: string
+        default: "0"
 
 permissions:
   contents: read
@@ -38,6 +58,8 @@ jobs:
     timeout-minutes: 5
     outputs:
       image: ${{ steps.ref.outputs.image }}
+      backend_image: ${{ steps.payrail.outputs.backend }}
+      frontend_image: ${{ steps.payrail.outputs.frontend }}
     steps:
       - name: Refuse anything but main
         if: github.ref != 'refs/heads/main'
@@ -61,6 +83,37 @@ jobs:
         env:
           IMAGE: ${{ steps.ref.outputs.image }}
         run: docker buildx imagetools inspect "$IMAGE"
+      - name: Validate the PayRail inputs and build the image references
+        id: payrail
+        env:
+          MODE: ${{ inputs.payrail_mode }}
+          BACKEND: ${{ inputs.payrail_backend_digest }}
+          FRONTEND: ${{ inputs.payrail_frontend_digest }}
+          MIN: ${{ inputs.payrail_min_replicas }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          case "$MODE" in off | demo) ;; *) echo "::error::payrail_mode must be off or demo"; exit 1 ;; esac
+          case "$MIN" in 0 | 1) ;; *) echo "::error::payrail_min_replicas must be 0 or 1"; exit 1 ;; esac
+          if [ "$MODE" = off ]; then
+            [ -z "${BACKEND}${FRONTEND}" ] || { echo "::error::PayRail digests given but payrail_mode is off"; exit 1; }
+            exit 0
+          fi
+          for d in "$BACKEND" "$FRONTEND"; do
+            [[ "$d" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "::error::PayRail digests must match ^sha256:[a-f0-9]{64}\$"; exit 1; }
+          done
+          # The repositories are fixed here, never an input.
+          echo "backend=ghcr.io/${OWNER,,}/payrail-backend@${BACKEND}" >> "$GITHUB_OUTPUT"
+          echo "frontend=ghcr.io/${OWNER,,}/payrail-frontend@${FRONTEND}" >> "$GITHUB_OUTPUT"
+      - name: Check the PayRail digests exist in GHCR
+        if: inputs.payrail_mode != 'off'
+        env:
+          BACKEND_IMAGE: ${{ steps.payrail.outputs.backend }}
+          FRONTEND_IMAGE: ${{ steps.payrail.outputs.frontend }}
+        run: |
+          set -euo pipefail
+          docker buildx imagetools inspect "$BACKEND_IMAGE" > /dev/null
+          docker buildx imagetools inspect "$FRONTEND_IMAGE" > /dev/null
 
   plan:
     name: plan
@@ -74,6 +127,8 @@ jobs:
     outputs:
       sha256: ${{ steps.plan.outputs.sha256 }}
       previous_digest: ${{ steps.previous.outputs.digest }}
+      previous_backend: ${{ steps.previous.outputs.backend }}
+      previous_frontend: ${{ steps.previous.outputs.frontend }}
     env:
       ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
       TF_VAR_image: ${{ needs.validate.outputs.image }}
@@ -82,6 +137,15 @@ jobs:
       TF_VAR_enable_vnet: ${{ vars.LAB_ENABLE_VNET == 'true' }}
       # Optional repository secret; unset = no alert resources.
       TF_VAR_alert_email: ${{ secrets.LAB_ALERT_EMAIL }}
+      TF_VAR_payrail_mode: ${{ inputs.payrail_mode }}
+      TF_VAR_payrail_backend_image: ${{ needs.validate.outputs.backend_image }}
+      TF_VAR_payrail_frontend_image: ${{ needs.validate.outputs.frontend_image }}
+      TF_VAR_payrail_min_replicas: ${{ inputs.payrail_min_replicas }}
+      # Neon (demo mode only): secrets of the Environments lab-plan and lab, never printed.
+      TF_VAR_neon_host: ${{ secrets.NEON_HOST }}
+      TF_VAR_neon_database: ${{ secrets.NEON_DATABASE }}
+      TF_VAR_neon_user: ${{ secrets.NEON_USER }}
+      TF_VAR_neon_password: ${{ secrets.NEON_PASSWORD }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -111,6 +175,17 @@ jobs:
           else
             echo "No running app: nothing to roll back to"
           fi
+          # PayRail apps, if deployed (rollback target for payrail_mode demo; empty = roll back to mode off).
+          for pair in "ca-azureboat-payrail-api backend" "ca-azureboat-payrail-web frontend"; do
+            read -r app key <<< "$pair"
+            image=$(az containerapp show --resource-group rg-azureboat-lab-frc --name "$app" \
+              --query "properties.template.containers[0].image" -o tsv 2>/dev/null || true)
+            digest="${image##*@}"
+            if [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+              echo "${key}=${digest}" >> "$GITHUB_OUTPUT"
+              echo "PayRail ${key} running now: ${digest}"
+            fi
+          done
       - name: terraform plan (saved)
         id: plan
         run: |
@@ -123,6 +198,9 @@ jobs:
             echo
             echo "- Image: \`${TF_VAR_image}\`"
             echo "- Running now: \`${{ steps.previous.outputs.digest || 'none' }}\`"
+            echo "- PayRail mode: \`${TF_VAR_payrail_mode}\` (min replicas ${TF_VAR_payrail_min_replicas})"
+            echo "- PayRail backend: \`${TF_VAR_payrail_backend_image:-none}\` (running now: \`${{ steps.previous.outputs.backend || 'none' }}\`)"
+            echo "- PayRail frontend: \`${TF_VAR_payrail_frontend_image:-none}\` (running now: \`${{ steps.previous.outputs.frontend || 'none' }}\`)"
             echo "- Saved plan SHA-256: \`${sha}\` (the apply job refuses any other file)"
             echo
             echo '```text'
@@ -200,6 +278,15 @@ jobs:
       TF_VAR_enable_vnet: ${{ vars.LAB_ENABLE_VNET == 'true' }}
       # Optional repository secret; unset = no alert resources.
       TF_VAR_alert_email: ${{ secrets.LAB_ALERT_EMAIL }}
+      TF_VAR_payrail_mode: ${{ inputs.payrail_mode }}
+      TF_VAR_payrail_backend_image: ${{ needs.validate.outputs.backend_image }}
+      TF_VAR_payrail_frontend_image: ${{ needs.validate.outputs.frontend_image }}
+      TF_VAR_payrail_min_replicas: ${{ inputs.payrail_min_replicas }}
+      # Neon (demo mode only): secrets of the Environments lab-plan and lab, never printed.
+      TF_VAR_neon_host: ${{ secrets.NEON_HOST }}
+      TF_VAR_neon_database: ${{ secrets.NEON_DATABASE }}
+      TF_VAR_neon_user: ${{ secrets.NEON_USER }}
+      TF_VAR_neon_password: ${{ secrets.NEON_PASSWORD }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -212,6 +299,20 @@ jobs:
           set -euo pipefail
           az config set extension.use_dynamic_install=yes_without_prompt --only-show-errors
           ./scripts/verify-deploy.sh "$TF_VAR_image"
+      - name: Verify PayRail (health, TLS, authentication, protected endpoints, transfer, idempotency)
+        if: inputs.payrail_mode != 'off'
+        run: |
+          set -euo pipefail
+          out=$(terraform -chdir="$TF_DIR" output -json)
+          alpha=$(jq -r .payrail_demo_alpha_password.value <<< "$out")
+          ops=$(jq -r .payrail_demo_ops_password.value <<< "$out")
+          # Mask before anything else can print them; they are only ever passed through the environment.
+          echo "::add-mask::${alpha}"
+          echo "::add-mask::${ops}"
+          url=$(jq -r .payrail_url.value <<< "$out")
+          export PAYRAIL_ALPHA_PASSWORD="$alpha" PAYRAIL_OPS_PASSWORD="$ops"
+          ./scripts/verify-payrail.sh "$url"
+          ./scripts/verify-payrail-apps.sh "$TF_VAR_payrail_backend_image" "$TF_VAR_payrail_frontend_image"
       - name: Idempotence (only the known probe-transport read-back is tolerated)
         run: |
           set -euo pipefail
@@ -234,6 +335,12 @@ jobs:
     env:
       PREVIOUS: ${{ needs.plan.outputs.previous_digest }}
       FAILED: ${{ inputs.image_digest }}
+      PREVIOUS_BACKEND: ${{ needs.plan.outputs.previous_backend }}
+      PREVIOUS_FRONTEND: ${{ needs.plan.outputs.previous_frontend }}
+      FAILED_BACKEND: ${{ inputs.payrail_backend_digest }}
+      FAILED_FRONTEND: ${{ inputs.payrail_frontend_digest }}
+      FAILED_MODE: ${{ inputs.payrail_mode }}
+      MIN_REPLICAS: ${{ inputs.payrail_min_replicas }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:

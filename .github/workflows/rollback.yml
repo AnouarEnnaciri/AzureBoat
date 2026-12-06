@@ -12,6 +12,28 @@ on:
         description: "Digest to return to (sha256:<64 hex>)"
         required: true
         type: string
+      payrail_mode:
+        description: "Target PayRail state: off or demo"
+        required: false
+        type: choice
+        options: [off, demo]
+        default: off
+      payrail_backend_digest:
+        description: "PayRail backend digest to return to (with demo)"
+        required: false
+        type: string
+        default: ""
+      payrail_frontend_digest:
+        description: "PayRail frontend digest to return to (with demo)"
+        required: false
+        type: string
+        default: ""
+      payrail_min_replicas:
+        description: "0 or 1"
+        required: false
+        type: choice
+        options: ["0", "1"]
+        default: "0"
       shift_traffic_first:
         description: "Emergency: move traffic to the existing revision before the Terraform release"
         required: false
@@ -60,6 +82,20 @@ jobs:
           set -euo pipefail
           az config set extension.use_dynamic_install=yes_without_prompt --only-show-errors
           ./scripts/shift-traffic.sh "ghcr.io/${OWNER,,}/azureboat-smoke@${DIGEST}" 2>&1 | ./scripts/redact-arm-ids.sh
+      - name: Shift the PayRail apps (revision only, the internal backend has no /version)
+        if: inputs.payrail_mode == 'demo'
+        env:
+          BACKEND: ${{ inputs.payrail_backend_digest }}
+          FRONTEND: ${{ inputs.payrail_frontend_digest }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          for d in "$BACKEND" "$FRONTEND"; do
+            [[ "$d" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "::error::PayRail digests must match ^sha256:[a-f0-9]{64}\$"; exit 1; }
+          done
+          export VERIFY_VERSION=0
+          APP=ca-azureboat-payrail-api ./scripts/shift-traffic.sh "ghcr.io/${OWNER,,}/payrail-backend@${BACKEND}" 2>&1 | ./scripts/redact-arm-ids.sh
+          APP=ca-azureboat-payrail-web ./scripts/shift-traffic.sh "ghcr.io/${OWNER,,}/payrail-frontend@${FRONTEND}" 2>&1 | ./scripts/redact-arm-ids.sh
 
   release:
     needs: shift-traffic
@@ -74,4 +110,8 @@ jobs:
     with:
       image_digest: ${{ inputs.image_digest }}
       auto_rollback: false
+      payrail_mode: ${{ inputs.payrail_mode }}
+      payrail_backend_digest: ${{ inputs.payrail_backend_digest }}
+      payrail_frontend_digest: ${{ inputs.payrail_frontend_digest }}
+      payrail_min_replicas: ${{ inputs.payrail_min_replicas }}
     secrets: inherit

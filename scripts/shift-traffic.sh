@@ -8,6 +8,8 @@ IMAGE="${1:?usage: shift-traffic.sh <image@sha256:digest>}"
 RG="${RG:-rg-azureboat-lab-frc}"
 APP="${APP:-ca-azureboat-smoke}"
 RETRIES="${RETRIES:-20}"
+# VERIFY_VERSION=0 for apps without a /version endpoint (PayRail): only the revision traffic is changed.
+VERIFY_VERSION="${VERIFY_VERSION:-1}"
 
 if ! [[ "$IMAGE" =~ ^[a-z0-9./_-]+@sha256:[a-f0-9]{64}$ ]]; then
   echo "FAIL  not an image pinned by digest: ${IMAGE}"
@@ -25,6 +27,7 @@ fi
 
 az containerapp ingress traffic set --resource-group "$RG" --name "$APP" --revision-weight "${revision}=100" -o none
 echo "PASS  traffic 100% -> ${revision}"
+[ "$VERIFY_VERSION" = 1 ] || exit 0
 
 fqdn=$(az containerapp show --resource-group "$RG" --name "$APP" --query "properties.configuration.ingress.fqdn" -o tsv)
 digest="${IMAGE#*@}"

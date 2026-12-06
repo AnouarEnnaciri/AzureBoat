@@ -14,7 +14,7 @@ server {
         proxy_set_header Host ${BACKEND_HOST};
         proxy_set_header X-Forwarded-Proto https;
         proxy_connect_timeout 10s;
-        proxy_read_timeout 30s;
+        proxy_read_timeout 90s;
     }
 
     location = /actuator/health {
@@ -23,7 +23,7 @@ server {
         proxy_set_header Host ${BACKEND_HOST};
         proxy_set_header X-Forwarded-Proto https;
         proxy_connect_timeout 10s;
-        proxy_read_timeout 30s;
+        proxy_read_timeout 90s;
     }
 
     location = /actuator/metrics/http.server.requests {
@@ -32,7 +32,7 @@ server {
         proxy_set_header Host ${BACKEND_HOST};
         proxy_set_header X-Forwarded-Proto https;
         proxy_connect_timeout 10s;
-        proxy_read_timeout 30s;
+        proxy_read_timeout 90s;
     }
 
     location / {

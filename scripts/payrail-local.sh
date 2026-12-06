@@ -51,7 +51,8 @@ docker network create "$NET" >/dev/null
 echo "Starting PostgreSQL ($POSTGRES_IMAGE) ..."
 docker run -d --name "$PG" --network "$NET" -e POSTGRES_USER=pgadmin -e POSTGRES_PASSWORD="$ADMIN_PW" \
   -e POSTGRES_DB=postgres "$POSTGRES_IMAGE" >/dev/null
-for _ in $(seq 1 30); do docker exec "$PG" pg_isready -U pgadmin -q && break; sleep 1; done
+# TCP, not the socket: the image first runs a temporary server on the socket only, then restarts.
+for _ in $(seq 1 60); do docker exec "$PG" pg_isready -h 127.0.0.1 -U pgadmin -q && break; sleep 1; done
 
 echo "Bootstrapping role and database (ops/payrail/bootstrap-db.sql, twice to prove idempotence) ..."
 for _ in 1 2; do
@@ -106,25 +107,14 @@ check "login through the frontend proxy as client.alpha -> 200" \
   status_is 200 -u "client.alpha@example.test:${ALPHA_PW}" "$FB/api/client/me"
 check "wrong password -> 401" status_is 401 -u "client.alpha@example.test:wrong" "$FB/api/client/me"
 
-# One transfer through the frontend proxy: session cookie + CSRF token + idempotency key.
-A="client.alpha@example.test:${ALPHA_PW}"; JAR="$TMP/jar"
-alpha_id="$(psql_app "select id from accounts where reference='DEMO-CLIENT-ALPHA'")"
-beta_id="$(psql_app "select id from accounts where reference='DEMO-CLIENT-BETA'")"
-csrf="$(curl -s -c "$JAR" -u "$A" "$FB/api/client/csrf" | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')"
-check "CSRF token obtained" [ -n "$csrf" ]
-key="rehearsal-$(secret)"
-post() {
-  curl -s -b "$JAR" -u "$A" -H "X-CSRF-TOKEN: $csrf" -H "Idempotency-Key: $key" -H 'Content-Type: application/json' \
-    -d "{\"senderAccountId\":\"$alpha_id\",\"receiverAccountId\":\"$beta_id\",\"amountMinor\":500}" \
-    "$FB/api/client/transfers"
-}
-t1="$(post)"; t2="$(post)"
-id1="$(sed -n 's/.*"transferId":"\([^"]*\)".*/\1/p' <<<"$t1")"
-check "transfer of 500 minor units created through the proxy" [ -n "$id1" ]
-check "replay with the same Idempotency-Key returns the same transfer" [ "$t1" = "$t2" ]
-bal="$(curl -s -u "ops@example.test:${OPS_PW}" "$FB/api/ops/demo-funding/accounts" | tr -d '\n')"
-check "alpha balance 99500 after one transfer" grep -q '"DEMO-CLIENT-ALPHA","balanceMinor":99500' <<<"$bal"
-check "beta balance 25500 after one transfer" grep -q '"DEMO-CLIENT-BETA","balanceMinor":25500' <<<"$bal"
+# Everything the pipeline checks after a deployment, against the frontend, with the demo passwords of this run.
+PAYRAIL_ALPHA_PASSWORD="$ALPHA_PW" PAYRAIL_OPS_PASSWORD="$OPS_PW" RETRIES=24 scripts/verify-payrail.sh "$FB"   || fail "scripts/verify-payrail.sh failed"
+# A second run must pass too: the verification is repeatable (balances are compared as deltas).
+if PAYRAIL_ALPHA_PASSWORD="$ALPHA_PW" PAYRAIL_OPS_PASSWORD="$OPS_PW" RETRIES=24 scripts/verify-payrail.sh "$FB" >/dev/null; then
+  echo "PASS  verify-payrail.sh is repeatable (second run)"
+else
+  fail "second verification run failed"
+fi
 
 docker restart "$BE" >/dev/null
 for _ in $(seq 1 90); do status_is 200 "$FB/actuator/health" && break; sleep 2; done
