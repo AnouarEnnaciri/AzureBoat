@@ -47,8 +47,9 @@ for i in $(seq 1 "$RETRIES"); do
   [ "$health" != "None" ] && { [ -z "$ready" ] || [ "$ready" = "$latest" ]; } && break
   sleep 5
 done
+# ScaledToZero: an unchanged, idle revision (the HTTP probes below wake it up and are the real test).
 # RunningAtMaxScale: running with max_replicas replicas (1 here), reported by workload profiles environments.
-[ "$active" = "true" ] && [ "$health" = "Healthy" ] && { [ "$running" = "Running" ] || [ "$running" = "RunningAtMaxScale" ]; }   && pass "revision ${latest}: active, Healthy, Running"   || bad "revision ${latest}: active=${active} health=${health} running=${running}"
+[ "$active" = "true" ] && [ "$health" = "Healthy" ] && { [ "$running" = "Running" ] || [ "$running" = "RunningAtMaxScale" ] || [ "$running" = "ScaledToZero" ]; }   && pass "revision ${latest}: active, Healthy, Running"   || bad "revision ${latest}: active=${active} health=${health} running=${running}"
 # Observed 2026-12-05: Azure returns latestReadyRevisionName as null for this app (all API versions tried)
 # while the revision is Healthy and Running. Only a reported, different value is a failure; the revision
 # checks above remain the authority.
