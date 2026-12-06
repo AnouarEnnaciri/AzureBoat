@@ -19,7 +19,7 @@ locals {
   # in ISRG Root X1, present in the JRE). Private: Azure PostgreSQL (sslmode=require until its CA chain is verified).
   db_url = (
     var.payrail_mode == "demo"
-    ? "jdbc:postgresql://${var.neon_host}:5432/${var.neon_database}?sslmode=verify-full&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory"
+    ? "jdbc:postgresql://${trimprefix(var.neon_host, "@")}:5432/${var.neon_database}?sslmode=verify-full&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory"
     : var.payrail_mode == "private"
     ? "jdbc:postgresql://${one(module.postgres[*].fqdn)}:5432/payrail?sslmode=require"
     : ""
