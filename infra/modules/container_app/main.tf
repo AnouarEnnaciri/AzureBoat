@@ -82,6 +82,12 @@ variable "secret_env" {
   default     = {}
 }
 
+variable "command" {
+  description = "Override the container entrypoint (null = image default)."
+  type        = list(string)
+  default     = null
+}
+
 variable "secret_volume_path" {
   description = "Mount every app secret as a file in this directory (one file per secret). null = no volume."
   type        = string
@@ -141,6 +147,8 @@ resource "azurerm_container_app" "this" {
           secret_name = env.value
         }
       }
+
+      command = var.command
 
       dynamic "startup_probe" {
         for_each = var.startup_path == null ? [] : [var.startup_path]

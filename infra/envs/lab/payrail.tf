@@ -199,8 +199,8 @@ module "payrail_backend" {
 }
 
 # The published frontend image hard-codes an old backend host in /etc/nginx/conf.d/default.conf. The same
-# template the local rehearsal uses is mounted over it as an app secret volume (a file named after the
-# secret). Unverified on Azure: file name and permissions of secret volumes (see docs).
+# template the local rehearsal uses is mounted over it as an app secret volume (secret names cannot contain dots: the
+# volume file is copied into place at start). Unverified on Azure: file name and permissions of secret volumes (see docs).
 module "payrail_frontend" {
   source = "../../modules/container_app"
   count  = local.payrail_on
@@ -221,10 +221,16 @@ module "payrail_frontend" {
   }
 
   secrets = {
-    "default.conf" = templatefile("${path.module}/../../../ops/payrail/frontend.nginx.conf.tpl", {
+    "nginx-conf" = templatefile("${path.module}/../../../ops/payrail/frontend.nginx.conf.tpl", {
       BACKEND_URL  = "https://${module.payrail_backend[0].fqdn}"
       BACKEND_HOST = module.payrail_backend[0].fqdn
     })
   }
-  secret_volume_path = "/etc/nginx/conf.d"
+  secret_volume_path = "/etc/nginx/custom"
+  # Secret names cannot contain dots, so the file is mounted as /etc/nginx/custom/nginx-conf and copied over the
+  # image's conf.d/default.conf (directory owned by the nginx user) before nginx starts.
+  command = [
+    "/bin/sh", "-c",
+    "cp -f /etc/nginx/custom/nginx-conf /etc/nginx/conf.d/default.conf && exec nginx -g 'daemon off;'",
+  ]
 }
