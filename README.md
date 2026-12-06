@@ -19,7 +19,8 @@ with **Terraform**, **Azure Container Apps** and **GitHub Actions** (OIDC, no st
 | Remote Terraform state, OIDC identities, approved deploy/teardown workflows | Done |
 | VNet, delegated subnet, NSG, VNet-integrated environment | Written; off by default (`enable_vnet`), environment creation fails on Azure, cause not established |
 | Real workload (Spring Boot + private PostgreSQL) | Planned |
-| Observability, rollback, destroy/recreate | Planned |
+| Rollback workflow, multiple revision mode | Written; drills pending |
+| Observability, destroy/recreate drill | Planned |
 
 ## Repository layout
 
@@ -29,7 +30,7 @@ scripts/             local-smoke.sh, verify-deploy.sh, inventory.sh, teardown-ch
 infra/bootstrap/     owner-run: resource groups, state storage, GitHub identities, role assignments
 infra/envs/lab/      lab environment: Log Analytics, network, Container Apps environment, smoke app
 infra/modules/       container_app (digest-pinned image, ingress, probes, scaling), network (VNet, subnet, NSG)
-.github/workflows/   ci.yml, deploy.yml, teardown.yml
+.github/workflows/   ci.yml, deploy.yml, rollback.yml, release.yml (shared by both), teardown.yml
 .github/actions/     terraform-azure (OIDC sign-in + terraform init against remote state)
 .github/             dependabot.yml (actions, pip, docker)
 ```
@@ -128,7 +129,8 @@ repository IDs.
 
 ## Deploy from GitHub Actions
 
-`deploy.yml` (manual, `main` only, input `image_digest` = `sha256:<64 hex>` from the CI publish summary):
+`deploy.yml` (manual, `main` only, input `image_digest` = `sha256:<64 hex>` from the CI publish summary)
+runs the release path in `release.yml`:
 
 1. **validate**: checks the input format and that the digest exists in GHCR. No Azure access.
 2. **plan** (Environment `lab-plan`, plan identity): `terraform plan -out`, plan text and SHA-256 in the job
@@ -138,6 +140,16 @@ repository IDs.
    hash differs, applies it without re-planning. A stale plan is refused by Terraform. The blob is deleted.
 4. **verify** (plan identity): `verify-deploy.sh`, then an idempotence plan checked by
    `check-plan-drift.py`, which tolerates only the known probe-transport read-back (below).
+5. **request rollback** (deploy only): if the apply started and then it or the verification failed, it
+   dispatches `rollback.yml` with the digest that was running before (recorded by the plan job).
+
+`rollback.yml` (manual or dispatched by a failed deploy, input `image_digest`) runs the same release path
+with that digest and never triggers another rollback. With `shift_traffic_first`, an approved job first
+moves all traffic to the newest active revision that already runs the digest (`scripts/shift-traffic.sh`,
+the only manual traffic change allowed) and checks `/version`; the release then makes Terraform and Azure
+agree again. The app uses multiple revision mode, so earlier revisions stay active at 0 % traffic and scale
+to zero. A rollback restores the image only: database or other state changes made by the failed release
+are not undone.
 
 `teardown.yml` (manual, `main` only, input must be exactly `destroy-lab`): saved destroy plan → approval →
 apply → `teardown-check.sh` scoped to the lab group.
@@ -153,8 +165,9 @@ are printed; subscription and tenant IDs are GitHub secrets (masked in logs) and
 Terraform output passes through `scripts/redact-arm-ids.sh`, which also removes the truncated subscription IDs
 of progress lines that masking misses.
 
-Both workflows share the concurrency group `azureboat-lab` with `queue: max`: runs wait in order and none
-is dropped. Pull requests never get an Azure token. User input reaches scripts only through `env:`.
+Deploy, rollback and teardown share the concurrency group `azureboat-lab` with `queue: max`: runs wait in
+order and none is dropped (a dispatched rollback waits for the failed deploy run to finish). `release.yml`
+declares no group: a called workflow in its caller's group would deadlock. Pull requests never get an Azure token. User input reaches scripts only through `env:`.
 
 GitHub configuration (no client secret anywhere):
 
