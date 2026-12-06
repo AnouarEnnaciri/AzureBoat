@@ -78,6 +78,8 @@ jobs:
       ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
       TF_VAR_image: ${{ needs.validate.outputs.image }}
       TF_VAR_expires: ${{ vars.LAB_EXPIRES }}
+      # Repository variable LAB_ENABLE_VNET=true puts the environment in the VNet (billed); unset = no VNet.
+      TF_VAR_enable_vnet: ${{ vars.LAB_ENABLE_VNET == 'true' }}
       # Optional repository secret; unset = no alert resources.
       TF_VAR_alert_email: ${{ secrets.LAB_ALERT_EMAIL }}
     steps:
@@ -194,6 +196,8 @@ jobs:
       ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
       TF_VAR_image: ${{ needs.validate.outputs.image }}
       TF_VAR_expires: ${{ vars.LAB_EXPIRES }}
+      # Repository variable LAB_ENABLE_VNET=true puts the environment in the VNet (billed); unset = no VNet.
+      TF_VAR_enable_vnet: ${{ vars.LAB_ENABLE_VNET == 'true' }}
       # Optional repository secret; unset = no alert resources.
       TF_VAR_alert_email: ${{ secrets.LAB_ALERT_EMAIL }}
     steps:
