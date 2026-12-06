@@ -1,0 +1,5 @@
+// S12: how long logs take to become queryable (time between the event and its ingestion).
+union ContainerAppConsoleLogs_CL, ContainerAppSystemLogs_CL
+| extend delay_s = datetime_diff("second", ingestion_time(), TimeGenerated)
+| summarize events = count(), p50_s = percentile(delay_s, 50), p95_s = percentile(delay_s, 95), max_s = max(delay_s)
+    by Type

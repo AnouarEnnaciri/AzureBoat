@@ -1,0 +1,5 @@
+// S2/S11/S13: control-plane story of each revision (created, image pulled, started, ready, scaled).
+ContainerAppSystemLogs_CL
+| where ContainerAppName_s == "ca-azureboat-smoke"
+| project TimeGenerated, RevisionName_s, ReplicaName_s, Type_s, Reason_s, Log_s
+| order by TimeGenerated asc

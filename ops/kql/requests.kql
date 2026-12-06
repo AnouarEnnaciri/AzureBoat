@@ -1,0 +1,8 @@
+// S12: application requests, newest first (the smoke app logs one JSON line per request).
+ContainerAppConsoleLogs_CL
+| where ContainerAppName_s == "ca-azureboat-smoke" and Log_s has '"event": "request"'
+| extend r = parse_json(Log_s)
+| project TimeGenerated, RevisionName_s, method = tostring(r.method), path = tostring(r.path),
+          status = toint(r.status), duration_ms = todouble(r.duration_ms), request_id = tostring(r.request_id)
+| order by TimeGenerated desc
+| take 50

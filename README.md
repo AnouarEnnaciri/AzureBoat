@@ -26,7 +26,8 @@ with **Terraform**, **Azure Container Apps** and **GitHub Actions** (OIDC, no st
 
 ```text
 app/                 smoke-test service (FastAPI), Dockerfile, unit tests
-scripts/             local-smoke.sh, verify-deploy.sh, inventory.sh, teardown-check.sh
+scripts/             local-smoke.sh, verify-deploy.sh, shift-traffic.sh, kql.sh, inventory.sh, teardown-check.sh
+ops/kql/             saved Log Analytics queries
 infra/bootstrap/     owner-run: resource groups, state storage, GitHub identities, role assignments
 infra/envs/lab/      lab environment: Log Analytics, network, Container Apps environment, smoke app
 infra/modules/       container_app (digest-pinned image, ingress, probes, scaling), network (VNet, subnet, NSG)
@@ -210,6 +211,22 @@ and delegated subnet exist; the cause is not established. Subnet prefix format i
   `teardown-check.sh`, which fails if it still exists.
 - Fault drill variables: `dependency_host`/`dependency_port` (checked by `/readyz`) and
   `block_outbound_https` (NSG denies outbound TCP 443 to the internet; needs `enable_vnet`).
+
+## Observability
+
+The environment sends container output and platform events to Log Analytics (tables
+`ContainerAppConsoleLogs_CL` and `ContainerAppSystemLogs_CL`; ingestion capped at 0.1 GB/day). The app logs
+one JSON line per request with a `request_id`. Saved queries in `ops/kql/`, run with
+`scripts/kql.sh ops/kql/<query>.kql [PT1H]` (read-only):
+
+| Query | Use |
+|---|---|
+| `requests.kql` | latest requests: path, status, duration, revision, request ID |
+| `find-request.kql` | one request by its ID |
+| `errors-by-revision.kql` | 4xx/5xx per revision in 5-minute buckets |
+| `startup-and-probes.kql` | why a revision is not healthy: probe failures, image pulls, restarts, fail-fast output |
+| `revision-timeline.kql` | platform events per revision |
+| `ingestion-delay.kql` | time until logs are queryable (observed p95 of 1.5 to 3 minutes) |
 
 ## Run the lab locally (owner)
 

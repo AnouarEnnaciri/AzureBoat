@@ -1,0 +1,5 @@
+// S12: one request by the request_id the app returns and logs. Replace the value below.
+let request_id = "00000000-0000-0000-0000-000000000000";
+ContainerAppConsoleLogs_CL
+| where Log_s has request_id
+| project TimeGenerated, ContainerAppName_s, RevisionName_s, ReplicaName = ContainerGroupName_s, Log_s

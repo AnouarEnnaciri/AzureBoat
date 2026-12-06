@@ -1,0 +1,7 @@
+// S10/S11: HTTP status classes per revision in 5-minute buckets (a bad release shows up as its own revision).
+ContainerAppConsoleLogs_CL
+| where ContainerAppName_s == "ca-azureboat-smoke" and Log_s has '"event": "request"'
+| extend status = toint(parse_json(Log_s).status)
+| summarize requests = count(), client_4xx = countif(status between (400 .. 499)), server_5xx = countif(status >= 500)
+    by bin(TimeGenerated, 5m), RevisionName_s
+| order by TimeGenerated desc
