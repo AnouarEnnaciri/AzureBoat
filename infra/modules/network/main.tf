@@ -36,6 +36,18 @@ variable "aca_subnet_prefix" {
   default     = "10.70.0.0/27"
 }
 
+variable "enable_pg_subnet" {
+  description = "Add snet-pg, delegated to PostgreSQL flexible servers (AB6)."
+  type        = bool
+  default     = false
+}
+
+variable "pg_subnet_prefix" {
+  description = "PostgreSQL subnet. /28 is the minimum for a flexible server."
+  type        = string
+  default     = "10.70.0.32/28"
+}
+
 variable "block_outbound_https" {
   description = "Fault drill: deny outbound TCP 443 from the subnet to the internet. Platform allows keep priority."
   type        = bool
@@ -168,4 +180,34 @@ resource "azapi_resource" "aca_subnet" {
 output "aca_subnet_id" {
   description = "ID of the delegated subnet, with the NSG attached."
   value       = azapi_resource.aca_subnet.id
+}
+
+# Delegated subnet for the PostgreSQL flexible server (private access, no public endpoint).
+resource "azapi_resource" "pg_subnet" {
+  count     = var.enable_pg_subnet ? 1 : 0
+  type      = "Microsoft.Network/virtualNetworks/subnets@2024-05-01"
+  name      = "snet-pg"
+  parent_id = azurerm_virtual_network.this.id
+
+  body = {
+    properties = {
+      addressPrefix = var.pg_subnet_prefix
+      delegations = [{
+        name       = "postgres"
+        properties = { serviceName = "Microsoft.DBforPostgreSQL/flexibleServers" }
+      }]
+    }
+  }
+
+  # Subnets of one VNet are written one at a time; a parallel write fails with AnotherOperationInProgress.
+  depends_on = [azapi_resource.aca_subnet]
+}
+
+output "vnet_id" {
+  value = azurerm_virtual_network.this.id
+}
+
+output "pg_subnet_id" {
+  description = "ID of the PostgreSQL subnet, or null when it is not enabled."
+  value       = one(azapi_resource.pg_subnet[*].id)
 }

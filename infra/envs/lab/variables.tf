@@ -64,3 +64,36 @@ variable "block_outbound_https" {
     error_message = "block_outbound_https needs enable_vnet = true."
   }
 }
+
+variable "enable_payrail" {
+  description = "AB6: deploy PayRail (backend, frontend, private PostgreSQL). Needs enable_vnet. Billed: PostgreSQL, private DNS zone."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.enable_payrail || var.enable_vnet
+    error_message = "enable_payrail needs enable_vnet = true (PostgreSQL is private-access only)."
+  }
+}
+
+variable "payrail_backend_image" {
+  description = "PayRail backend image pinned by digest (registry/repo@sha256:<64 hex>). Required with enable_payrail."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = !var.enable_payrail || can(regex("^[a-z0-9./_-]+@sha256:[a-f0-9]{64}$", var.payrail_backend_image))
+    error_message = "payrail_backend_image must be pinned by digest when enable_payrail is true."
+  }
+}
+
+variable "payrail_frontend_image" {
+  description = "PayRail frontend image pinned by digest. Required with enable_payrail."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = !var.enable_payrail || can(regex("^[a-z0-9./_-]+@sha256:[a-f0-9]{64}$", var.payrail_frontend_image))
+    error_message = "payrail_frontend_image must be pinned by digest when enable_payrail is true."
+  }
+}

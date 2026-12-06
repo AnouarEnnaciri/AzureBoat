@@ -229,6 +229,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      contents: read
       actions: write
     env:
       PREVIOUS: ${{ needs.plan.outputs.previous_digest }}
@@ -236,13 +237,9 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Dispatch rollback.yml with the previous digest
         # The rollback run queues in azureboat-lab behind this run and needs the lab approval again.
-        run: |
-          set -euo pipefail
-          if ! [[ "$PREVIOUS" =~ ^sha256:[a-f0-9]{64}$ ]] || [ "$PREVIOUS" = "$FAILED" ]; then
-            echo "::error::no different previous digest to roll back to; fix forward"
-            exit 1
-          fi
-          gh workflow run rollback.yml --ref main -f image_digest="$PREVIOUS"
-          echo "::warning::release of ${FAILED} failed; rollback.yml dispatched with ${PREVIOUS}"
+        run: ./scripts/request-rollback.sh
