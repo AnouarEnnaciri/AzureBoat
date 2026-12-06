@@ -14,7 +14,23 @@ fail=0
 pass() { echo "PASS  $*"; }
 bad()  { echo "FAIL  $*"; fail=1; }
 
-q() { az containerapp show --resource-group "$RG" --name "$APP" --query "$1" -o tsv; }
+# Azure Resource Manager occasionally answers a read with 503: retry before treating it as a failure
+# (a failed verification dispatches a rollback).
+azr() {
+  local attempt out
+  for attempt in 1 2 3 4; do
+    if out=$(az "$@"); then
+      printf '%s
+' "$out"
+      return 0
+    fi
+    echo "INFO  az read failed (attempt ${attempt}), retrying" >&2
+    sleep $((attempt * 3))
+  done
+  az "$@"
+}
+
+q() { azr containerapp show --resource-group "$RG" --name "$APP" --query "$1" -o tsv; }
 
 # --- Azure metadata ---
 image=$(q "properties.template.containers[0].image")
@@ -23,12 +39,13 @@ image=$(q "properties.template.containers[0].image")
 # The revision resource is the authority on health and traffic (the app's ingress.traffic is
 # empty in Single revision mode, where the latest revision always takes all traffic).
 latest=$(q "properties.latestRevisionName")
-ready=$(q "properties.latestReadyRevisionName")
-# A new revision reports health "None" until its readiness probe has passed; wait for a verdict.
+# A new revision reports health "None" until its readiness probe has passed, and latestReadyRevisionName
+# can lag behind a revision that is already healthy: wait for both to settle.
 for i in $(seq 1 "$RETRIES"); do
-  rev=$(az containerapp revision show --resource-group "$RG" --name "$APP" --revision "$latest"     --query "join(' ', [to_string(properties.active), properties.healthState, properties.runningState, to_string(properties.trafficWeight), properties.template.containers[0].image])" -o tsv)
+  ready=$(q "properties.latestReadyRevisionName")
+  rev=$(azr containerapp revision show --resource-group "$RG" --name "$APP" --revision "$latest"     --query "join(' ', [to_string(properties.active), properties.healthState, properties.runningState, to_string(properties.trafficWeight), properties.template.containers[0].image])" -o tsv)
   read -r active health running weight rev_image <<<"$rev"
-  [ "$health" = "None" ] || break
+  [ "$health" != "None" ] && { [ -z "$ready" ] || [ "$ready" = "$latest" ]; } && break
   sleep 5
 done
 # RunningAtMaxScale: running with max_replicas replicas (1 here), reported by workload profiles environments.
