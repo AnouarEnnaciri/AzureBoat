@@ -1,8 +1,7 @@
 # Deploy one published image digest to the lab. Manual, main only, no stored cloud secret.
-#   validate (no Azure) -> plan (Environment lab-plan, read-only identity)
-#   -> apply (Environment lab, owner approval, applies exactly the reviewed saved plan)
-#   -> verify (Environment lab-plan: Azure metadata, endpoints, idempotence)
-# Deploy and teardown share one concurrency group: runs queue in order, none is dropped.
+# The release itself (plan, approved apply, verify) is release.yml. If the apply or the verification
+# fails, release.yml dispatches rollback.yml with the digest that was running before.
+# Deploy, rollback and teardown share one concurrency group: runs queue in order, none is dropped.
 name: deploy
 
 on:
@@ -21,169 +20,14 @@ concurrency:
   cancel-in-progress: false
   queue: max
 
-env:
-  TF_DIR: infra/envs/lab
-  TF_IN_AUTOMATION: "true"
-  ARM_USE_OIDC: "true"
-  ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-  ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-  STATE_ACCOUNT: ${{ vars.AZURE_TFSTATE_ACCOUNT }}
-
 jobs:
-  validate:
-    name: validate input
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      image: ${{ steps.ref.outputs.image }}
-    steps:
-      - name: Refuse anything but main
-        if: github.ref != 'refs/heads/main'
-        run: |
-          echo "::error::deploy runs from main only"
-          exit 1
-      - name: Validate the digest and build the image reference
-        id: ref
-        env:
-          DIGEST: ${{ inputs.image_digest }}
-          OWNER: ${{ github.repository_owner }}
-        run: |
-          set -euo pipefail
-          if ! [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
-            echo "::error::image_digest must match ^sha256:[a-f0-9]{64}\$"
-            exit 1
-          fi
-          # The repository is fixed here, never an input.
-          echo "image=ghcr.io/${OWNER,,}/azureboat-smoke@${DIGEST}" >> "$GITHUB_OUTPUT"
-      - name: Check the digest exists in GHCR
-        env:
-          IMAGE: ${{ steps.ref.outputs.image }}
-        run: docker buildx imagetools inspect "$IMAGE"
-
-  plan:
-    name: plan
-    needs: validate
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    environment: lab-plan
+  release:
+    uses: ./.github/workflows/release.yml
     permissions:
       contents: read
       id-token: write
-    outputs:
-      sha256: ${{ steps.plan.outputs.sha256 }}
-    env:
-      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-      TF_VAR_image: ${{ needs.validate.outputs.image }}
-      TF_VAR_expires: ${{ vars.LAB_EXPIRES }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # Runs before any configuration check, so it also works before the bootstrap exists:
-      # the first run prints the real subject, then stops at the configuration check.
-      - name: Show the OIDC subject of this job
-        run: ./scripts/oidc-subject.sh
-      - name: Check LAB_EXPIRES
-        run: |
-          [[ "$TF_VAR_expires" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] ||
-            { echo "::error::repository variable LAB_EXPIRES must be YYYY-MM-DD"; exit 1; }
-      - uses: ./.github/actions/terraform-azure
-        with:
-          state-account: ${{ env.STATE_ACCOUNT }}
-      - name: terraform plan (saved)
-        id: plan
-        run: |
-          set -euo pipefail
-          terraform -chdir="$TF_DIR" plan -input=false -out=tfplan 2>&1 | ./scripts/redact-arm-ids.sh
-          sha=$(sha256sum "$TF_DIR/tfplan" | cut -d' ' -f1)
-          echo "sha256=${sha}" >> "$GITHUB_OUTPUT"
-          {
-            echo "### Plan to approve"
-            echo
-            echo "- Image: \`${TF_VAR_image}\`"
-            echo "- Saved plan SHA-256: \`${sha}\` (the apply job refuses any other file)"
-            echo
-            echo '```text'
-            terraform -chdir="$TF_DIR" show -no-color tfplan |
-              sed -e "s/${ARM_SUBSCRIPTION_ID}/<subscription>/g" -e "s/${ARM_TENANT_ID}/<tenant>/g"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-      - name: Store the saved plan in the private plans container
-        # Never as a GitHub artifact: plan files can hold sensitive values and this repo is public.
-        run: |
-          set -euo pipefail
-          az storage blob upload --auth-mode login --only-show-errors --overwrite \
-            --account-name "$STATE_ACCOUNT" --container-name plans \
-            --name "${GITHUB_RUN_ID}/tfplan" --file "$TF_DIR/tfplan"
-
-  apply:
-    name: apply (approval required)
-    needs: [validate, plan]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    environment: lab
-    permissions:
-      contents: read
-      id-token: write
-    env:
-      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-      PLAN_SHA256: ${{ needs.plan.outputs.sha256 }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/terraform-azure
-        with:
-          state-account: ${{ env.STATE_ACCOUNT }}
-      - name: Fetch the reviewed plan and check its hash
-        id: fetch
-        run: |
-          set -euo pipefail
-          [[ "$PLAN_SHA256" =~ ^[a-f0-9]{64}$ ]] || { echo "::error::no plan hash from the plan job"; exit 1; }
-          az storage blob download --auth-mode login --only-show-errors \
-            --account-name "$STATE_ACCOUNT" --container-name plans \
-            --name "${GITHUB_RUN_ID}/tfplan" --file "$TF_DIR/tfplan"
-          echo "${PLAN_SHA256}  ${TF_DIR}/tfplan" | sha256sum -c -
-      - name: terraform apply of exactly that plan
-        # A saved plan is never re-planned. If state changed since the plan, Terraform refuses it
-        # ("Saved plan is stale"): run the workflow again.
-        run: |
-          set -euo pipefail
-          terraform -chdir="$TF_DIR" apply -input=false tfplan 2>&1 | ./scripts/redact-arm-ids.sh
-      - name: Delete the saved plan
-        if: always() && steps.fetch.outcome == 'success'
-        run: |
-          az storage blob delete --auth-mode login --only-show-errors \
-            --account-name "$STATE_ACCOUNT" --container-name plans --name "${GITHUB_RUN_ID}/tfplan"
-
-  verify:
-    name: verify deployment
-    needs: [validate, apply]
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    environment: lab-plan
-    permissions:
-      contents: read
-      id-token: write
-    env:
-      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-      TF_VAR_image: ${{ needs.validate.outputs.image }}
-      TF_VAR_expires: ${{ vars.LAB_EXPIRES }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/terraform-azure
-        with:
-          state-account: ${{ env.STATE_ACCOUNT }}
-      - name: Verify Azure metadata and endpoints
-        run: |
-          set -euo pipefail
-          az config set extension.use_dynamic_install=yes_without_prompt --only-show-errors
-          ./scripts/verify-deploy.sh "$TF_VAR_image"
-      - name: Idempotence (only the known probe-transport read-back is tolerated)
-        run: |
-          set -euo pipefail
-          terraform -chdir="$TF_DIR" plan -input=false -out="$RUNNER_TEMP/check.tfplan" 2>&1 | ./scripts/redact-arm-ids.sh
-          terraform -chdir="$TF_DIR" show -json "$RUNNER_TEMP/check.tfplan" > "$RUNNER_TEMP/check.json"
-          python3 scripts/check-plan-drift.py "$RUNNER_TEMP/check.json"
+      actions: write
+    with:
+      image_digest: ${{ inputs.image_digest }}
+      auto_rollback: true
+    secrets: inherit

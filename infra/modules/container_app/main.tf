@@ -40,9 +40,11 @@ resource "azurerm_container_app" "this" {
   name                         = var.name
   resource_group_name          = var.resource_group_name
   container_app_environment_id = var.environment_id
-  revision_mode                = "Single"
-  workload_profile_name        = "Consumption"
-  tags                         = var.tags
+  # Multiple: earlier revisions stay active with 0 % traffic (scaled to zero, no cost), so rollback.yml
+  # can move traffic back to one in seconds.
+  revision_mode         = "Multiple"
+  workload_profile_name = "Consumption"
+  tags                  = var.tags
 
   template {
     min_replicas = 0
@@ -92,11 +94,10 @@ resource "azurerm_container_app" "this" {
     }
   }
 
-  # The API returns these empty although they are applied (Single revision mode always sends all
-  # traffic to the latest revision), so without this every plan would show a false change.
+  # traffic_weight is managed: after an emergency traffic shift the next release restores "latest
+  # revision 100 %". The API returns the two scale timings empty although they are applied.
   lifecycle {
     ignore_changes = [
-      ingress[0].traffic_weight,
       template[0].cooldown_period_in_seconds,
       template[0].polling_interval_in_seconds,
     ]

@@ -1,0 +1,77 @@
+# Roll the lab back to a previously released digest. Manual, or dispatched by a failed deploy.
+# Optional emergency step (the only place a manual traffic change is allowed): send all traffic to the
+# newest active revision that already runs that digest. Then the normal release path (plan, approved
+# apply, verify) redeploys the digest so Terraform and Azure agree again. Never rolls back again itself.
+# Not covered: database or other state changes made by the failed release.
+name: rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_digest:
+        description: "Digest to return to (sha256:<64 hex>)"
+        required: true
+        type: string
+      shift_traffic_first:
+        description: "Emergency: move traffic to the existing revision before the Terraform release"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: azureboat-lab
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  shift-traffic:
+    name: emergency traffic shift (approval required)
+    if: inputs.shift_traffic_first
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: lab
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Refuse anything but main and a valid digest
+        env:
+          DIGEST: ${{ inputs.image_digest }}
+        run: |
+          set -euo pipefail
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::rollback runs from main only"; exit 1; }
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "::error::image_digest must match ^sha256:[a-f0-9]{64}\$"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Shift traffic and check /version
+        env:
+          DIGEST: ${{ inputs.image_digest }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          az config set extension.use_dynamic_install=yes_without_prompt --only-show-errors
+          ./scripts/shift-traffic.sh "ghcr.io/${OWNER,,}/azureboat-smoke@${DIGEST}" 2>&1 | ./scripts/redact-arm-ids.sh
+
+  release:
+    needs: shift-traffic
+    if: always() && (needs.shift-traffic.result == 'success' || needs.shift-traffic.result == 'skipped')
+    uses: ./.github/workflows/release.yml
+    # actions: write only because release.yml declares it for its request-rollback job, which never runs
+    # here (auto_rollback: false); a caller must grant at least what the called jobs declare.
+    permissions:
+      contents: read
+      id-token: write
+      actions: write
+    with:
+      image_digest: ${{ inputs.image_digest }}
+      auto_rollback: false
+    secrets: inherit
