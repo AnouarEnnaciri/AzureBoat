@@ -31,6 +31,57 @@ variable "env" {
   default     = {}
 }
 
+variable "external_ingress" {
+  description = "false = reachable only from inside the environment (internal FQDN)."
+  type        = bool
+  default     = true
+}
+
+variable "cpu" {
+  type    = number
+  default = 0.25
+}
+
+variable "memory" {
+  type    = string
+  default = "0.5Gi"
+}
+
+variable "liveness_path" {
+  type    = string
+  default = "/healthz"
+}
+
+variable "readiness_path" {
+  type    = string
+  default = "/readyz"
+}
+
+variable "startup_path" {
+  description = "Optional startup probe path for slow starters (JVM). null = none."
+  type        = string
+  default     = null
+}
+
+variable "secrets" {
+  description = "App secrets by name. Values never leave state/plan: sensitive."
+  type        = map(string)
+  default     = {}
+  sensitive   = true
+}
+
+variable "secret_env" {
+  description = "Environment variable name -> secret name."
+  type        = map(string)
+  default     = {}
+}
+
+variable "secret_volume_path" {
+  description = "Mount every app secret as a file in this directory (one file per secret). null = no volume."
+  type        = string
+  default     = null
+}
+
 variable "tags" {
   type    = map(string)
   default = {}
@@ -46,6 +97,14 @@ resource "azurerm_container_app" "this" {
   workload_profile_name = "Consumption"
   tags                  = var.tags
 
+  dynamic "secret" {
+    for_each = nonsensitive(toset(keys(var.secrets)))
+    content {
+      name  = secret.value
+      value = var.secrets[secret.value]
+    }
+  }
+
   template {
     min_replicas = 0
     max_replicas = 1
@@ -58,8 +117,8 @@ resource "azurerm_container_app" "this" {
     container {
       name   = "app"
       image  = var.image
-      cpu    = 0.25
-      memory = "0.5Gi"
+      cpu    = var.cpu
+      memory = var.memory
 
       dynamic "env" {
         for_each = var.env
@@ -69,22 +128,57 @@ resource "azurerm_container_app" "this" {
         }
       }
 
+      dynamic "env" {
+        for_each = var.secret_env
+        content {
+          name        = env.key
+          secret_name = env.value
+        }
+      }
+
+      dynamic "startup_probe" {
+        for_each = var.startup_path == null ? [] : [var.startup_path]
+        content {
+          transport               = "HTTP"
+          port                    = var.target_port
+          path                    = startup_probe.value
+          interval_seconds        = 5
+          failure_count_threshold = 30
+        }
+      }
+
       liveness_probe {
         transport = "HTTP"
         port      = var.target_port
-        path      = "/healthz"
+        path      = var.liveness_path
       }
 
       readiness_probe {
         transport = "HTTP"
         port      = var.target_port
-        path      = "/readyz"
+        path      = var.readiness_path
+      }
+
+      dynamic "volume_mounts" {
+        for_each = var.secret_volume_path == null ? [] : [var.secret_volume_path]
+        content {
+          name = "secrets"
+          path = volume_mounts.value
+        }
+      }
+    }
+
+    dynamic "volume" {
+      for_each = var.secret_volume_path == null ? [] : [1]
+      content {
+        name         = "secrets"
+        storage_type = "Secret"
       }
     }
   }
 
   ingress {
-    external_enabled = true
+    external_enabled = var.external_ingress
     target_port      = var.target_port
     transport        = "http"
 

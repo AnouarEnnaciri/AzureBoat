@@ -31,6 +31,7 @@ module "network" {
   resource_group_name  = data.azurerm_resource_group.lab.name
   location             = data.azurerm_resource_group.lab.location
   block_outbound_https = var.block_outbound_https
+  enable_pg_subnet     = var.enable_payrail
   tags                 = local.tags
 }
 
