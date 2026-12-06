@@ -122,7 +122,7 @@ variable "neon_host" {
   sensitive   = true
 
   validation {
-    condition     = var.payrail_mode != "demo" || can(regex("^[A-Za-z0-9][A-Za-z0-9.-]*\.neon\.tech$", trimprefix(var.neon_host, "@")))
+    condition     = var.payrail_mode != "demo" || can(regex("^[A-Za-z0-9][A-Za-z0-9.-]*[.]neon[.]tech$", trimprefix(var.neon_host, "@")))
     error_message = "neon_host must be a plain *.neon.tech host name (no scheme, user, port or path) when payrail_mode is demo."
   }
 }
