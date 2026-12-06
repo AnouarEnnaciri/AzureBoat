@@ -147,8 +147,7 @@ resource "azurerm_network_security_group" "aca" {
   }
 }
 
-# Container Apps requires the singular "addressPrefix"; azurerm 5.x always sends "addressPrefixes" and
-# environment creation then fails with ManagedEnvironmentInvalidNetworkConfiguration.
+# azapi keeps the singular "addressPrefix"; azurerm 5.x only sends "addressPrefixes".
 resource "azapi_resource" "aca_subnet" {
   type      = "Microsoft.Network/virtualNetworks/subnets@2024-05-01"
   name      = "snet-aca"

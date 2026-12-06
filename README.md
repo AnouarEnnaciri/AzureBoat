@@ -4,8 +4,8 @@ Provisioning, delivering, operating and recovering a containerized application o
 with **Terraform**, **Azure Container Apps** and **GitHub Actions** (OIDC, no stored cloud secrets).
 
 > **Status:** local foundation, CI, the Terraform deployment and the OIDC deploy/teardown pipeline have run
-> against Azure; the lab is torn down between sessions. The VNet integration is written and validated
-> statically, not yet applied.
+> against Azure; the lab is torn down between sessions. The VNet integration is written but off by
+> default: creating a VNet-integrated environment fails in the current subscription.
 > This README describes what has been built and says what has not run.
 
 ## Status
@@ -17,7 +17,7 @@ with **Terraform**, **Azure Container Apps** and **GitHub Actions** (OIDC, no st
 | Branch protection on `main` (all CI gates required) | Done |
 | Terraform-provisioned Azure Container Apps deployment (applied, verified, destroyed) | Done |
 | Remote Terraform state, OIDC identities, approved deploy/teardown workflows | Done |
-| VNet, delegated subnet, NSG, VNet-integrated environment | Written and validated statically; not yet verified on Azure |
+| VNet, delegated subnet, NSG, VNet-integrated environment | Written; off by default (`enable_vnet`), environment creation fails on Azure, cause not established |
 | Real workload (Spring Boot + private PostgreSQL) | Planned |
 | Observability, rollback, destroy/recreate | Planned |
 
@@ -166,7 +166,12 @@ GitHub configuration (no client secret anywhere):
 | Repository variable | `AZURE_PLAN_PRINCIPAL_ID`, `AZURE_DEPLOY_PRINCIPAL_ID` | Bootstrap outputs; teardown checks the exact role assignments |
 | Repository variable | `LAB_PLAN_EXTRA_ROLE` | Optional: name of the custom plan refresh role, once it exists |
 
-## Networking (not yet verified on Azure)
+## Networking (optional, not yet working on Azure)
+
+`enable_vnet` (default `false`) places the environment in a VNet. Without it the lab deploys the validated
+non-VNet configuration. With it, environment creation in the current subscription fails with
+`ManagedEnvironmentInvalidNetworkConfiguration` ("the virtual network could not be found") although the VNet
+and delegated subnet exist; the cause is not established. Subnet prefix format is ruled out.
 
 | Resource | Setting |
 |---|---|
@@ -175,9 +180,8 @@ GitHub configuration (no client secret anywhere):
 | `nsg-azureboat-lab-aca-frc` | Inbound: load balancer probes. Outbound: subnet internal, Microsoft Container Registry, Azure Front Door, Azure DNS. Default rules are kept, so GHCR pulls work. |
 | `cae-azureboat-lab-frc` | VNet-integrated (external ingress, Consumption profile only) |
 
-- The subnet is written with the `azapi` provider: Container Apps accepts only the singular `addressPrefix`,
-  while azurerm 5.x always sends `addressPrefixes` and environment creation then fails with
-  `ManagedEnvironmentInvalidNetworkConfiguration`.
+- The subnet is written with the `azapi` provider, which keeps the singular `addressPrefix` (azurerm 5.x
+  only sends `addressPrefixes`).
 - An environment's network type cannot change, so moving into the VNet replaces the environment and the app
   (planned downtime). Creating the new one next to the old one is not possible here: the subscription allows
   one Container Apps environment in the region.
@@ -188,7 +192,7 @@ GitHub configuration (no client secret anywhere):
   price). The pipeline identities cannot see that group, so after a teardown run the full local
   `teardown-check.sh`, which fails if it still exists.
 - Fault drill variables: `dependency_host`/`dependency_port` (checked by `/readyz`) and
-  `block_outbound_https` (NSG denies outbound TCP 443 to the internet).
+  `block_outbound_https` (NSG denies outbound TCP 443 to the internet; needs `enable_vnet`).
 
 ## Run the lab locally (owner)
 
@@ -232,7 +236,7 @@ accepts exactly this difference and nothing else.
   locking, versioning); never uploaded to GitHub.
 - **Resource groups:** created once by a bootstrap configuration together with role assignments. Workload
   teardown empties the lab group but keeps it, so the pipeline can always recreate the environment.
-- **Networking:** VNet with a delegated subnet and NSG; later, PostgreSQL Flexible Server with private access.
+- **Networking:** optional VNet with a delegated subnet and NSG; later, PostgreSQL Flexible Server with private access.
 
 ## Cost discipline
 

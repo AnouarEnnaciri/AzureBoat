@@ -41,8 +41,19 @@ variable "dependency_port" {
   default = 443
 }
 
+variable "enable_vnet" {
+  description = "Place the Container Apps environment in the lab VNet (billed load balancer and public IPs)."
+  type        = bool
+  default     = false
+}
+
 variable "block_outbound_https" {
   description = "Network fault drill: the NSG denies outbound TCP 443 to the internet."
   type        = bool
   default     = false
+
+  validation {
+    condition     = !var.block_outbound_https || var.enable_vnet
+    error_message = "block_outbound_https needs enable_vnet = true."
+  }
 }
