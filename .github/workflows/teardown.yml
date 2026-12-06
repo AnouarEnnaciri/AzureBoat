@@ -76,7 +76,7 @@ jobs:
         id: plan
         run: |
           set -euo pipefail
-          terraform -chdir="$TF_DIR" plan -destroy -input=false -out=tfplan
+          terraform -chdir="$TF_DIR" plan -destroy -input=false -out=tfplan 2>&1 | ./scripts/redact-arm-ids.sh
           sha=$(sha256sum "$TF_DIR/tfplan" | cut -d' ' -f1)
           echo "sha256=${sha}" >> "$GITHUB_OUTPUT"
           {
@@ -125,7 +125,9 @@ jobs:
             --name "${GITHUB_RUN_ID}/tfplan" --file "$TF_DIR/tfplan"
           echo "${PLAN_SHA256}  ${TF_DIR}/tfplan" | sha256sum -c -
       - name: terraform apply of the destroy plan
-        run: terraform -chdir="$TF_DIR" apply -input=false tfplan
+        run: |
+          set -euo pipefail
+          terraform -chdir="$TF_DIR" apply -input=false tfplan 2>&1 | ./scripts/redact-arm-ids.sh
       - name: Delete the saved plan
         if: always() && steps.fetch.outcome == 'success'
         run: |
