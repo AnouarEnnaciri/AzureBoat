@@ -78,6 +78,8 @@ jobs:
       ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
       TF_VAR_image: ${{ needs.validate.outputs.image }}
       TF_VAR_expires: ${{ vars.LAB_EXPIRES }}
+      # Optional repository secret; unset = no alert resources.
+      TF_VAR_alert_email: ${{ secrets.LAB_ALERT_EMAIL }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -192,6 +194,8 @@ jobs:
       ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
       TF_VAR_image: ${{ needs.validate.outputs.image }}
       TF_VAR_expires: ${{ vars.LAB_EXPIRES }}
+      # Optional repository secret; unset = no alert resources.
+      TF_VAR_alert_email: ${{ secrets.LAB_ALERT_EMAIL }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
