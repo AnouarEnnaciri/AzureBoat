@@ -63,6 +63,19 @@ class StaleRequestCheck(unittest.TestCase):
         runs = [run(2, ".github/workflows/rollback.yml", "2026-12-06T10:02:00Z", "2026-12-06T10:03:00Z", "in_progress", "github-actions[bot]"), run(1, DEPLOY, "2026-12-06T10:00:00Z", "2026-12-06T10:08:00Z")]
         self.assertEqual(execute(runs, 2)[0], 0)
 
+    def test_same_second_dispatches_let_exactly_one_proceed(self):
+        same = "2026-12-06T10:00:00Z"
+        runs = [run(2, TEARDOWN, same, same, "queued"), run(1, DEPLOY, same, "2026-12-06T10:00:40Z", "in_progress")]
+        self.assertEqual(execute(runs, 1)[0], 0)  # lower id goes first
+        self.assertEqual(execute(runs, 2)[0], 1)  # higher id stands down
+        finished = [run(2, TEARDOWN, same, "2026-12-06T10:08:00Z"), run(1, DEPLOY, same, "2026-12-06T10:07:00Z")]
+        self.assertEqual(execute(finished, 2)[0], 1)  # still refused once the first has finished
+
+    def test_same_second_with_three_requests(self):
+        same = "2026-12-06T10:00:00Z"
+        runs = [run(3, DEPLOY, same, same, "queued"), run(2, DEPLOY, same, same, "queued"), run(1, DEPLOY, same, same, "in_progress")]
+        self.assertEqual([execute(runs, i)[0] for i in (1, 2, 3)], [0, 1, 1])
+
     def test_unknown_run_fails_closed(self):
         self.assertEqual(execute([run(1, DEPLOY, "2026-12-06T10:00:00Z", "2026-12-06T10:01:00Z")], 99)[0], 1)
 
