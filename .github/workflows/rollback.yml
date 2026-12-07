@@ -50,7 +50,22 @@ concurrency:
   queue: max
 
 jobs:
+  guard:
+    name: refuse stale request
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Fail if another lifecycle run overlapped this request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/stale-request-check.py
+
   shift-traffic:
+    needs: guard
     name: emergency traffic shift (approval required)
     if: inputs.shift_traffic_first
     runs-on: ubuntu-latest
@@ -99,8 +114,8 @@ jobs:
           APP=ca-azureboat-payrail-web ./scripts/shift-traffic.sh "ghcr.io/${OWNER,,}/payrail-frontend@${FRONTEND}" 2>&1 | ./scripts/redact-arm-ids.sh
 
   release:
-    needs: shift-traffic
-    if: always() && (needs.shift-traffic.result == 'success' || needs.shift-traffic.result == 'skipped')
+    needs: [guard, shift-traffic]
+    if: always() && needs.guard.result == 'success' && (needs.shift-traffic.result == 'success' || needs.shift-traffic.result == 'skipped')
     uses: ./.github/workflows/release.yml
     # actions: write only because release.yml declares it for its request-rollback job, which never runs
     # here (auto_rollback: false); a caller must grant at least what the called jobs declare.
