@@ -10,9 +10,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 const post = <T,>(path: string, body: unknown = {}) =>
   request<T>(path, { method: "POST", headers: { "content-type": "application/json", "x-azureboat": "1" }, body: JSON.stringify(body) });
 
+const sim = new URLSearchParams(location.search).get("simulate");
+const q = sim ? `?simulate=${encodeURIComponent(sim)}` : "";
+
 export const api = {
-  overview: () => request<Overview>("/api/overview"),
-  runs: () => request<RunSummary[]>("/api/runs"),
+  overview: () => request<Overview>(`/api/overview${q}`),
+  runs: () => request<RunSummary[]>(`/api/runs${q}`),
   run: (id: number) => request<RunDetail>(`/api/runs/${id}`),
   catalog: () => request<Catalog>("/api/catalog"),
   credentials: () => request<{ client: { user: string; password: string }; ops: { user: string; password: string } }>("/api/credentials"),

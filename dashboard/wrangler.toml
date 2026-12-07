@@ -5,3 +5,6 @@ pages_build_output_dir = "dist"
 [vars]
 REPO = "AnouarEnnaciri/AzureBoat"
 OWNER_LOGIN = "AnouarEnnaciri"
+# Writes also need a future WRITES_UNTIL; keep "1" in the repository.
+READ_ONLY = "1"
+GH_OAUTH_CLIENT_ID = "Ov23litAszchln8dSGyg" # public identifier, gitleaks:allow

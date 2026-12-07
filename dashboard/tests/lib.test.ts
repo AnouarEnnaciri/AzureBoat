@@ -11,7 +11,7 @@ const D = "sha256:" + "a".repeat(64);
 
 describe("sanitize", () => {
   it("removes ids, hosts, credentials and blobs", () => {
-    const sub = "1cb5fdbc-9b4d-4d4e-a1e9-0f6529111406";
+    const sub = "deadbeef-2222-3333-4444-555555555555";
     expect(sanitizeLine(`2026-12-06T17:00:00.1Z id=/subscriptions/${sub}/resourceGroups/x`)).toBe("id=/subscriptions/<id>/resourceGroups/x");
     expect(sanitizeLine("jdbc:postgresql://ep-cool-123.eu-central-1.aws.neon.tech:5432/db")).toBe("jdbc:postgresql://<redacted>");
     expect(sanitizeLine("host ep-cool-123.c-2.eu.neon.tech failed")).toBe("host <neon-host> failed");
@@ -55,19 +55,19 @@ describe("runs", () => {
 });
 
 describe("session", () => {
-  const env = { SESSION_SECRET: "s3cret", OWNER_LOGIN: "owner" } as never;
+  const env = { SESSION_SECRET: "s3cret-s3cret-s3cret-s3cret-s3cret", OWNER_LOGIN: "owner" } as never;
   it("signs and verifies tokens", async () => {
-    const t = await createToken("owner", "s3cret", 60);
-    expect(await verifyToken(t, "s3cret")).toBe("owner");
+    const t = await createToken("owner", "s3cret-s3cret-s3cret-s3cret-s3cret", 60);
+    expect(await verifyToken(t, "s3cret-s3cret-s3cret-s3cret-s3cret")).toBe("owner");
     expect(await verifyToken(t, "other")).toBeNull();
-    expect(await verifyToken(t.slice(0, -2) + "xx", "s3cret")).toBeNull();
-    expect(await verifyToken(await createToken("owner", "s3cret", 60, 0), "s3cret")).toBeNull();
+    expect(await verifyToken(t.slice(0, -2) + "xx", "s3cret-s3cret-s3cret-s3cret-s3cret")).toBeNull();
+    expect(await verifyToken(await createToken("owner", "s3cret-s3cret-s3cret-s3cret-s3cret", 60, 0), "s3cret-s3cret-s3cret-s3cret-s3cret")).toBeNull();
   });
   it("accepts only the owner cookie and ignores the dev bypass off localhost", async () => {
-    const t = await createToken("owner", "s3cret", 60);
+    const t = await createToken("owner", "s3cret-s3cret-s3cret-s3cret-s3cret", 60);
     const ok = new Request("https://x.pages.dev/api/overview", { headers: { cookie: `azureboat_session=${t}` } });
     expect(await sessionLogin(ok, env)).toBe("owner");
-    const bad = new Request("https://x.pages.dev/api/overview", { headers: { cookie: `azureboat_session=${await createToken("eve", "s3cret", 60)}` } });
+    const bad = new Request("https://x.pages.dev/api/overview", { headers: { cookie: `azureboat_session=${await createToken("eve", "s3cret-s3cret-s3cret-s3cret-s3cret", 60)}` } });
     expect(await sessionLogin(bad, env)).toBeNull();
     const bypass = { ...(env as object), DEV_BYPASS: "1" } as never;
     expect(await sessionLogin(new Request("https://x.pages.dev/api/overview"), bypass)).toBeNull();

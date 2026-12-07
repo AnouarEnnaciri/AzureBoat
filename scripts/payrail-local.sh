@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local rehearsal of the AB6 contract: PostgreSQL 17, the published PayRail backend and frontend images
+# Local rehearsal of the PayRail deployment contract: PostgreSQL 17, the published PayRail backend and frontend images
 # (pinned by digest), the same environment variables and nginx template the Container Apps will use.
 # Needs: docker, curl, openssl, envsubst. Touches only containers and a network named azureboat-payrail-*.
 # No Azure access. Usage: scripts/payrail-local.sh   (KEEP=1 leaves the stack running for inspection)

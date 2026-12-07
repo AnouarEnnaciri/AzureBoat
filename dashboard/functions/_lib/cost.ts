@@ -48,8 +48,8 @@ export function estimateCost(runs: RunSummary[], current: { mode: "off" | "demo"
     perHourIdle: round(idle),
     runtimeHours: Math.round(hours * 10) / 10,
     estimatedTotal: round(total),
-    freeGrantNote: "Azure's monthly free grant (180,000 vCPU-s, 360,000 GiB-s) usually covers this; with scale to zero idle apps cost nothing.",
-    basis: "Estimate from the app allocations and the time the lab existed, at Consumption list prices, assuming a replica is always active. The Azure cost analysis is the source of truth.",
+    freeGrantNote: "Azure's monthly free grant (180,000 vCPU-s, 360,000 GiB-s) may absorb part or all of this, so the real charge can be lower. Apps that scale to zero should add little or nothing while idle.",
+    basis: "Modelled from the app sizes and the time the lab existed, at public Consumption list prices, assuming a replica is always active. It is not read from Azure billing and does not include other services. Actual charges appear in Azure Cost Management, usually after a delay of one to two days.",
   };
 }
 

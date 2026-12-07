@@ -6,11 +6,13 @@
   --color-line: #1f1f1f;
   --color-line-strong: #2e2e2e;
   --color-fg: #ededed;
-  --color-muted: #8f8f8f;
+  --color-muted: #a8a8a8;
   --color-ok: #3ecf8e;
   --color-warn: #f5a524;
   --color-bad: #ff5c5c;
   --color-info: #52a8ff;
+  --color-azure: #3b9eff;
+  --color-azure-soft: #3b9eff1a;
   --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 }
@@ -18,8 +20,11 @@
 html, body, #root { min-height: 100%; }
 body { background: var(--color-bg); color: var(--color-fg); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
 ::selection { background: #ffffff33; }
-button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--color-info); outline-offset: 2px; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--color-azure); outline-offset: 2px; }
 
 @keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 .pulse { animation: pulse-dot 1.4s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
+
+.no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }

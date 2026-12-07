@@ -70,6 +70,14 @@ export function Dialog({ title, onClose, children, wide }: { title: string; onCl
 
 export const Mono = ({ children, className = "" }: { children: ReactNode; className?: string }) => <span className={`font-mono text-xs ${className}`}>{children}</span>;
 
-export function Empty({ children }: { children: ReactNode }) {
-  return <p className="py-6 text-center text-sm text-muted">{children}</p>;
+export function Empty({ title, children }: { title?: string; children?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center gap-1.5 py-8 text-center">
+      <span className="grid size-9 place-items-center rounded-full border border-line-strong text-azure" aria-hidden>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"><path d="M2 11.5c1.3 0 1.3-1 2.7-1s1.3 1 2.6 1 1.4-1 2.7-1 1.3 1 2.6 1" /><path d="M8 2.5v6M8 2.5l3.2 5.2H8" /></svg>
+      </span>
+      {title && <p className="text-sm font-medium text-fg">{title}</p>}
+      {children && <p className="max-w-sm text-sm leading-5 text-muted">{children}</p>}
+    </div>
+  );
 }

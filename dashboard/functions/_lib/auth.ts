@@ -7,6 +7,10 @@ export interface Env {
   SESSION_SECRET: string;
   DASHBOARD_CRED_KEY?: string;
   DEV_BYPASS?: string;
+  READ_ONLY?: string;
+  /** ISO time until which writes stay possible. After it, the dashboard is read-only again without any action. */
+  WRITES_UNTIL?: string;
+  SIMULATE?: string;
 }
 
 const enc = new TextEncoder();
@@ -66,14 +70,31 @@ export function cookie(name: string, value: string, maxAge: number): string {
   return `${name}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`;
 }
 
-function isLocal(url: URL): boolean {
+export function isLocal(url: URL): boolean {
   return url.hostname === "localhost" || url.hostname === "127.0.0.1";
 }
+
+/** Fails closed: writes need the exact configuration READ_ONLY="0" and an open WRITES_UNTIL window. Anything else means read-only. */
+export function isReadOnly(env: Env, now = Date.now()): boolean {
+  if (env.READ_ONLY !== "0") return true;
+  // A write window must be declared and must still be open: a forgotten setting expires on its own.
+  const until = Date.parse(env.WRITES_UNTIL ?? "");
+  return !(Number.isFinite(until) && until > now);
+}
+
+/** Development-only switches (simulation, auth bypass) are honoured on localhost only, never on a public host. */
+export function devFlag(env: Env, flag: "SIMULATE" | "DEV_BYPASS", url: URL): boolean {
+  return env[flag] === "1" && isLocal(url);
+}
+
+export const MIN_SECRET = 32;
 
 /** The signed-in owner's GitHub login, or null. The development bypass only works on localhost. */
 export async function sessionLogin(req: Request, env: Env): Promise<string | null> {
   const url = new URL(req.url);
-  if (env.DEV_BYPASS === "1" && isLocal(url)) return env.OWNER_LOGIN;
+  if (!env.OWNER_LOGIN) return null;
+  if (devFlag(env, "DEV_BYPASS", url)) return env.OWNER_LOGIN;
+  if (!env.SESSION_SECRET || env.SESSION_SECRET.length < MIN_SECRET) return null; // weak or missing secret: nobody signs in
   const login = await verifyToken(parseCookies(req.headers.get("cookie"))[SESSION_COOKIE], env.SESSION_SECRET);
   return login && login === env.OWNER_LOGIN ? login : null;
 }
@@ -82,5 +103,6 @@ export async function sessionLogin(req: Request, env: Env): Promise<string | nul
 export function csrfOk(req: Request): boolean {
   if (req.headers.get("x-azureboat") !== "1") return false;
   const origin = req.headers.get("origin");
-  return !!origin && new URL(origin).host === new URL(req.url).host;
+  if (!origin) return false;
+  try { return new URL(origin).host === new URL(req.url).host; } catch { return false; } // e.g. Origin: null
 }

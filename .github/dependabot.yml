@@ -12,3 +12,7 @@ updates:
     directory: /app
     schedule:
       interval: weekly
+    # CI and the application target Python 3.12; moving to a new minor version is a manual change.
+    ignore:
+      - dependency-name: python
+        update-types: [version-update:semver-minor, version-update:semver-major]

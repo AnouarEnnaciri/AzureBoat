@@ -75,6 +75,13 @@ export interface Overview {
   lastDeploy: RunSummary | null;
   cost: CostEstimate;
   session: { authenticated: boolean; login: string | null };
+  capabilities: { redeploy: boolean; rollback: boolean; hasResources: boolean };
+  freshness: import("./actions").Freshness;
+  /** Set only by the local design preview. */
+  simulated?: string;
+  readOnly?: boolean;
+  /** True only on a local development host with simulation enabled: shows the state selector. */
+  previewTools?: boolean;
 }
 
 export interface Catalog {
