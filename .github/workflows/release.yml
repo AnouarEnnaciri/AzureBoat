@@ -343,6 +343,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$DASHBOARD_CRED_KEY" ]; then echo "DASHBOARD_CRED_KEY not set: credentials not published"; exit 0; fi
+          if [ "${#DASHBOARD_CRED_KEY}" -lt 32 ]; then echo "DASHBOARD_CRED_KEY is shorter than 32 characters: credentials not published"; exit 0; fi
           out=$(terraform -chdir="$TF_DIR" output -json)
           # Only the ciphertext reaches the log (AES-256, key = repository secret shared with the dashboard).
           # The plaintext never leaves this step's memory.

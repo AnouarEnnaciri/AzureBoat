@@ -34,3 +34,20 @@ export function duration(a: string | null | undefined, b: string | null | undefi
 }
 
 export const shortDigest = (d: string | undefined | null) => (d ? d.replace("sha256:", "").slice(0, 7) : "–");
+
+export function useNow(ms = 1000): number {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), ms);
+    return () => clearInterval(t);
+  }, [ms]);
+  return now;
+}
+
+export function clock(fromIso: string | null | undefined, now: number): string {
+  if (!fromIso) return "0:00";
+  const s = Math.max(0, Math.round((now - Date.parse(fromIso)) / 1000));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  const mm = String(m).padStart(h ? 2 : 1, "0"), ss = String(sec).padStart(2, "0");
+  return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}

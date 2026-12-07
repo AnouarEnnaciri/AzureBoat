@@ -1,7 +1,7 @@
 # CI: test, build, scan, validate, lint, publish. No Azure access anywhere in this file.
 # Third-party actions are pinned to full commit SHAs (the comment shows the version).
 # Trivy and Gitleaks are installed from pinned release tarballs with a SHA-256 check
-# instead of using their marketplace actions (see README, "CI").
+# instead of using their marketplace actions to avoid depending on mutable action tags.
 name: ci
 
 on:

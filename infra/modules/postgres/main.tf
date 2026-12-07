@@ -1,4 +1,4 @@
-# PostgreSQL flexible server with private access only (AB6). No public endpoint: reachable from the
+# PostgreSQL flexible server with private access only. No public endpoint: reachable from the
 # VNet through the delegated subnet and the private DNS zone. The application role and database are
 # created afterwards by ops/payrail/bootstrap-db.sql (see the bootstrap job in envs/lab).
 terraform {

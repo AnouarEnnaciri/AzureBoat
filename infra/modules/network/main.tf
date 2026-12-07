@@ -37,7 +37,7 @@ variable "aca_subnet_prefix" {
 }
 
 variable "enable_pg_subnet" {
-  description = "Add snet-pg, delegated to PostgreSQL flexible servers (AB6)."
+  description = "Add snet-pg, delegated to PostgreSQL flexible servers."
   type        = bool
   default     = false
 }

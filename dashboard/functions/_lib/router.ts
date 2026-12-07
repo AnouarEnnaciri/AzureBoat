@@ -1,15 +1,17 @@
 import type { Catalog, JobInfo, LabSnapshot, Overview, RunDetail, RunSummary } from "../../shared/types";
-import { cookie, csrfOk, createToken, Env, parseCookies, SESSION_COOKIE, sessionLogin, STATE_COOKIE } from "./auth";
+import { cookie, csrfOk, createToken, devFlag, Env, isReadOnly, MIN_SECRET, parseCookies, SESSION_COOKIE, sessionLogin, STATE_COOKIE } from "./auth";
 import { loadCatalog } from "./catalog";
 import { decryptOpenSsl } from "./crypto";
 import { estimateCost } from "./cost";
 import { explainErrors } from "./explain";
 import { gh, GhError } from "./github";
+import { availability, freshness, type ActionId } from "../../shared/actions";
+import { isSim, simDetail, simOverview, simRuns } from "./simulate";
 import { computePhases, isDigest, summarizeRun } from "./runs";
 import { sanitizeLog } from "./sanitize";
 
 const json = (data: unknown, status = 200, extra: Record<string, string> = {}) =>
-  new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...extra } });
+  new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff", ...extra } });
 const err = (status: number, message: string) => json({ error: message }, status);
 
 type Ctx = { req: Request; env: Env; url: URL; waitUntil: (p: Promise<unknown>) => void };
@@ -50,12 +52,21 @@ async function latestSnapshot(env: Env, ctx: Ctx): Promise<{ snapshot: LabSnapsh
     const line = text.split("\n").find((l) => l.includes("STATUS_JSON "));
     if (!line) return null;
     try {
-      return JSON.parse(line.slice(line.indexOf("STATUS_JSON ") + 12)) as LabSnapshot;
+      return validSnapshot(JSON.parse(line.slice(line.indexOf("STATUS_JSON ") + 12)));
     } catch {
       return null;
     }
   });
-  return { snapshot, runId: run.id };
+  return { snapshot: validSnapshot(snapshot), runId: run.id };
+}
+
+/** A snapshot is trusted only if it has the expected shape and a plausible timestamp (not unparsable, not from the future). */
+export function validSnapshot(v: unknown, now = Date.now()): LabSnapshot | null {
+  const s = v as Partial<LabSnapshot> | null;
+  if (!s || typeof s !== "object" || typeof s.generatedAt !== "string" || !Array.isArray(s.apps) || !Array.isArray(s.resources)) return null;
+  const t = Date.parse(s.generatedAt);
+  if (!Number.isFinite(t) || t > now + 5 * 60000) return null;
+  return s as LabSnapshot;
 }
 
 function deriveState(runs: RunSummary[], snapshot: LabSnapshot | null): Overview["state"] {
@@ -72,27 +83,54 @@ function deriveState(runs: RunSummary[], snapshot: LabSnapshot | null): Overview
   return snapshot.apps.every((a) => a.state?.health === "Healthy") ? "live" : "degraded";
 }
 
-async function overview(ctx: Ctx): Promise<Overview> {
+function isInferred(runs: RunSummary[], snapshot: LabSnapshot | null): boolean {
+  if (runs.some(isActive)) return false;
+  const last = runs.find((r) => r.status === "completed" && r.conclusion !== "cancelled" && r.conclusion !== "skipped");
+  return !!last && Date.parse(last.updatedAt) > (snapshot ? Date.parse(snapshot.generatedAt) : 0) && (lifecycleSuccess(last) || last.conclusion === "failure");
+}
+
+function capabilitiesOf(runs: RunSummary[], snapshot: LabSnapshot | null) {
+  const okRuns = runs.filter((r) => r.kind !== "teardown" && lifecycleSuccess(r) && isDigest(r.inputs?.smoke));
+  const cur = okRuns[0]?.inputs;
+  const prev = cur && okRuns.find((r) => r.inputs && (r.inputs.api !== cur.api || r.inputs.web !== cur.web || r.inputs.smoke !== cur.smoke));
+  return { redeploy: okRuns.length > 0, rollback: !!prev, hasResources: (snapshot?.resources.length ?? 0) > 0 };
+}
+
+/** fresh = read GitHub directly (no edge cache) and never simulate: used to authorise an operation. */
+async function overview(ctx: Ctx, fresh = false): Promise<Overview> {
   const { env } = ctx;
+  const noSnap = { snapshot: null, runId: null };
   const [runs, snap, login] = await Promise.all([
-    cached(ctx, "runs", 10, () => listRuns(env)),
-    cached(ctx, "snapshot-ref", 20, () => latestSnapshot(env, ctx)),
+    fresh ? listRuns(env) : cached(ctx, "runs", 10, () => listRuns(env)),
+    // A failing snapshot lookup must not hide the run history; the lab simply counts as unverified.
+    (fresh ? latestSnapshot(env, ctx) : cached(ctx, "snapshot-ref", 20, () => latestSnapshot(env, ctx))).catch(() => noSnap),
     sessionLogin(ctx.req, env),
   ]);
+  const sim = !fresh && devFlag(ctx.env, "SIMULATE", ctx.url) ? ctx.url.searchParams.get("simulate") : null;
+  if (isSim(sim)) return { ...simOverview(sim, estimateCost([], { mode: "", min: 0 })), session: { authenticated: !!login, login }, readOnly: isReadOnly(env), previewTools: true };
   const lastDeploy = runs.find((r) => r.kind !== "teardown" && lifecycleSuccess(r)) ?? null;
   const mode = lastDeploy?.inputs?.mode ?? "";
+  const activeRun = runs.find(isActive) ?? null;
   return {
     snapshot: snap.snapshot,
     snapshotRunId: snap.runId,
     state: deriveState(runs, snap.snapshot),
-    activeRun: runs.find(isActive) ?? null,
+    activeRun,
     lastDeploy,
+    capabilities: capabilitiesOf(runs, snap.snapshot),
+    freshness: freshness(snap.snapshot?.generatedAt ?? null, Date.now(), { inferred: isInferred(runs, snap.snapshot), active: !!activeRun }),
     cost: estimateCost(runs, { mode, min: Number(lastDeploy?.inputs?.minReplicas || 0) }),
     session: { authenticated: !!login, login },
+    readOnly: isReadOnly(env),
+    previewTools: devFlag(env, "SIMULATE", ctx.url),
   };
 }
 
+/** Public run pages are cached briefly so many visitors cannot exhaust GitHub's rate limit; approvals read fresh. */
+const runDetailCached = (ctx: Ctx, id: number) => cached(ctx, `run-${id}`, 10, () => runDetail(ctx, id));
+
 async function runDetail(ctx: Ctx, id: number): Promise<RunDetail | null> {
+  if (!Number.isSafeInteger(id) || id <= 0) return null;
   const g = gh(ctx.env);
   const raw = await g.call<Parameters<typeof summarizeRun>[0]>(`/actions/runs/${id}`);
   const run = summarizeRun(raw);
@@ -149,13 +187,79 @@ function validateDeploy(b: Record<string, unknown>): { mode: string; min: string
 
 const noActive = async (env: Env) => !(await listRuns(env)).some(isActive);
 
+// A dispatched run takes a few seconds to appear in the run list. Until then a second request would still see
+// "no active run", so every dispatch leaves a short-lived marker (in-isolate and in the edge cache).
+const LOCK_SECONDS = 45;
+let localLock = 0;
+const lockKey = new Request("https://cache.azureboat.invalid/operation-lock");
+const edge = () => (globalThis as unknown as { caches?: { default: Cache } }).caches?.default;
+
+async function edgeLocked(): Promise<boolean> {
+  const c = edge();
+  return !!c && !!(await c.match(lockKey));
+}
+
+function markEdgeLock(ctx: Ctx): void {
+  const c = edge();
+  if (c) ctx.waitUntil(c.put(lockKey, new Response("1", { headers: { "cache-control": `max-age=${LOCK_SECONDS}` } })));
+}
+
+const BUSY = "Another operation was just requested. Wait for it to appear before starting a new one.";
+const MAX_BODY = 4096;
+const RECENT_MS = 60000;
+
+/** Parses a small JSON object body. Anything else (array, null, scalar, oversize, invalid) is rejected. */
+async function readBody(req: Request): Promise<Record<string, unknown> | null> {
+  const text = await req.text();
+  if (text.length > MAX_BODY) return null;
+  if (!text.trim()) return {};
+  try {
+    const v = JSON.parse(text);
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  } catch { return null; }
+}
+
 async function ownerAction(ctx: Ctx, path: string): Promise<Response> {
   const { req, env } = ctx;
   if (!(await sessionLogin(req, env))) return err(401, "Sign in as the owner to run operations.");
+  if (isReadOnly(env)) return err(403, "Read-only preview: infrastructure actions are disabled.");
   if (req.method !== "POST" || !csrfOk(req)) return err(403, "Request rejected (CSRF protection).");
-  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-  const g = gh(env);
+  const body = await readBody(req);
+  if (!body) return err(400, "The request body must be a small JSON object.");
+  const mutating = path === "deploy" || path === "redeploy" || path === "rollback" || path === "teardown";
+  if (!mutating) return perform(ctx, path, body);
+  // One operation at a time: claim the lock before any await, so two simultaneous requests cannot both pass.
+  if (Date.now() < localLock) return err(409, BUSY);
+  localLock = Date.now() + LOCK_SECONDS * 1000;
+  let res: Response | undefined;
+  let ambiguous = false;
+  try {
+    if (await edgeLocked()) return (res = err(409, BUSY));
+    // Prerequisites are enforced here, from fresh GitHub data, whatever the browser showed.
+    const state = availability(await overview(ctx, true))[path as ActionId];
+    if (!state.enabled) return (res = err(409, state.reason ?? "This action is not available now."));
+    // Durable check that does not depend on this instance's memory: GitHub itself says whether an operation was just requested.
+    if ((await listRuns(env)).some((r) => Date.now() - Date.parse(r.createdAt) < RECENT_MS)) return (res = err(409, BUSY));
+    try {
+      return (res = await perform(ctx, path, body));
+    } catch (e) {
+      // A timeout, network error or 5xx on the dispatch leaves it unknown whether GitHub started the run.
+      // Keep the lock and say so, instead of inviting a retry that could start a second operation.
+      if (e instanceof GhError && e.status >= 500) {
+        ambiguous = true;
+        return err(502, "The request may or may not have reached GitHub. Check the deployment history before trying again; new operations stay blocked for a minute.");
+      }
+      throw e;
+    }
+  } finally {
+    if (res?.ok || ambiguous) markEdgeLock(ctx);
+    else localLock = 0; // nothing was dispatched: release
+  }
+}
 
+async function perform(ctx: Ctx, path: string, body: Record<string, unknown>): Promise<Response> {
+  const { env } = ctx;
+  const g = gh(env);
   if (path === "deploy" || path === "redeploy") {
     if (!(await noActive(env))) return err(409, "Another operation is still running.");
     let v: ReturnType<typeof validateDeploy>;
@@ -191,6 +295,7 @@ async function ownerAction(ctx: Ctx, path: string): Promise<Response> {
   const m = /^(approve|reject)\/(\d+)$/.exec(path);
   if (m) {
     const id = Number(m[2]);
+    if (!Number.isSafeInteger(id)) return err(400, "Invalid run id.");
     const detail = await runDetail(ctx, id);
     if (!detail || detail.run.status !== "waiting" || !detail.pending) return err(409, "This run is not waiting for approval.");
     if (detail.pending.environment !== "lab") return err(409, "Only the lab environment can be approved here.");
@@ -212,7 +317,8 @@ async function ownerAction(ctx: Ctx, path: string): Promise<Response> {
 async function credentials(ctx: Ctx): Promise<Response> {
   const { env } = ctx;
   if (!(await sessionLogin(ctx.req, env))) return err(401, "Owner only.");
-  if (!env.DASHBOARD_CRED_KEY) return err(404, "Credential sharing is not configured.");
+  if (devFlag(env, "SIMULATE", ctx.url) && isReadOnly(env)) return json({ client: { user: "client.alpha@example.test", password: "simulated-not-a-real-password" }, ops: { user: "ops@example.test", password: "simulated-not-a-real-password" } });
+  if (!env.DASHBOARD_CRED_KEY || env.DASHBOARD_CRED_KEY.length < MIN_SECRET) return err(404, "Credential sharing is not configured.");
   const g = gh(env);
   const runs = await listRuns(env);
   for (const r of runs) {
@@ -245,14 +351,20 @@ async function auth(ctx: Ctx, path: string): Promise<Response> {
     const code = url.searchParams.get("code");
     const state = url.searchParams.get("state");
     if (!code || !state || parseCookies(req.headers.get("cookie"))[STATE_COOKIE] !== state) return err(400, "Invalid sign-in state.");
-    const t = await fetch("https://github.com/login/oauth/access_token", {
-      method: "POST", headers: { accept: "application/json", "content-type": "application/json", "user-agent": "azureboat-dashboard" },
-      body: JSON.stringify({ client_id: env.GH_OAUTH_CLIENT_ID, client_secret: env.GH_OAUTH_CLIENT_SECRET, code }),
-    });
-    const { access_token } = (await t.json()) as { access_token?: string };
-    if (!access_token) return err(400, "Sign-in failed.");
-    const u = await fetch("https://api.github.com/user", { headers: { authorization: `Bearer ${access_token}`, "user-agent": "azureboat-dashboard" } });
-    const { login } = (await u.json()) as { login?: string };
+    if (!env.OWNER_LOGIN || !env.SESSION_SECRET || env.SESSION_SECRET.length < MIN_SECRET) return err(503, "Sign-in is not configured.");
+    let login: string | undefined;
+    try {
+      const t = await fetch("https://github.com/login/oauth/access_token", {
+        method: "POST", headers: { accept: "application/json", "content-type": "application/json", "user-agent": "azureboat-dashboard" },
+        body: JSON.stringify({ client_id: env.GH_OAUTH_CLIENT_ID, client_secret: env.GH_OAUTH_CLIENT_SECRET, code }), signal: AbortSignal.timeout(10000),
+      });
+      const { access_token } = (await t.json()) as { access_token?: string };
+      if (!access_token) return err(400, "Sign-in failed.");
+      const u = await fetch("https://api.github.com/user", { headers: { authorization: `Bearer ${access_token}`, "user-agent": "azureboat-dashboard" }, signal: AbortSignal.timeout(10000) });
+      login = ((await u.json()) as { login?: string }).login;
+    } catch {
+      return err(502, "GitHub did not answer the sign-in request.");
+    }
     if (!login || login !== env.OWNER_LOGIN) return new Response(null, { status: 302, headers: { location: "/?denied=1", "set-cookie": cookie(STATE_COOKIE, "", 0) } });
     const token = await createToken(login, env.SESSION_SECRET, 12 * 3600);
     const h = new Headers({ location: "/" });
@@ -274,16 +386,26 @@ export async function handle(req: Request, env: Env, waitUntil: (p: Promise<unkn
     if (path === "credentials") return await credentials(ctx);
     if (req.method !== "GET") return err(405, "Method not allowed.");
     if (path === "overview") return json(await overview(ctx));
+    const sim = devFlag(env, "SIMULATE", url) ? url.searchParams.get("simulate") : null;
+    if (path === "runs" && isSim(sim)) return json(simRuns(sim));
     if (path === "runs") return json(await cached(ctx, "runs", 10, () => listRuns(env)));
     if (path === "catalog") return json(await cached<Catalog>(ctx, "catalog", 300, loadCatalog));
     const m = /^runs\/(\d+)$/.exec(path);
+    if (m && devFlag(env, "SIMULATE", url) && Number(m[1]) >= 9000000 && Number(m[1]) < 9100000) {
+      const d = simDetail(Number(m[1]));
+      return d ? json(d) : err(404, "Unknown run.");
+    }
     if (m) {
-      const d = await runDetail(ctx, Number(m[1]));
+      const d = await runDetailCached(ctx, Number(m[1]));
       return d ? json(d) : err(404, "Unknown run.");
     }
     return err(404, "Unknown route.");
   } catch (e) {
-    if (e instanceof GhError) return err(e.status === 404 ? 404 : 502, "The deployment engine did not answer (GitHub).");
+    console.error(e instanceof GhError ? `github ${e.status}` : String(e));
+    if (e instanceof GhError) {
+      if (e.status === 429) return err(503, "GitHub rate limit reached. Try again in a few minutes.");
+      return err(e.status === 404 ? 404 : e.status === 504 ? 504 : 502, "The deployment engine did not answer (GitHub).");
+    }
     return err(500, "Unexpected error.");
   }
 }

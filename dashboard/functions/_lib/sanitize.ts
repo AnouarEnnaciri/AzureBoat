@@ -7,6 +7,10 @@ const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z\s?/;
 const RULES: [RegExp, string][] = [
   [/(subscriptions|tenants)\/[0-9a-f-]{8,}/gi, "$1/<id>"],
   [/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, "<guid>"],
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*/g, "<private-key>"],
+  [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g, "<jwt>"],
+  [/([?&;](?:sig|sv|se|token|access_token|code|client_secret|sas)=)[^&\s"']+/gi, "$1<redacted>"],
+  [/(AccountKey|SharedAccessKey|SharedAccessSignature|client_secret|ARM_CLIENT_SECRET)\s*[=:]\s*[^\s;"']+/gi, "$1=<redacted>"],
   [/\bgh[pousr]_[A-Za-z0-9]{20,}\b/g, "<token>"],
   [/\bgithub_pat_[A-Za-z0-9_]{20,}\b/g, "<token>"],
   [/(authorization|bearer|basic)\s*[:=]?\s*[A-Za-z0-9+/=._-]{16,}/gi, "$1 <redacted>"],
