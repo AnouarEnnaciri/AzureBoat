@@ -24,7 +24,10 @@ def conflicts(runs, me):
     for r in runs:
         if r["id"] == me["id"] or r.get("path") not in LIFECYCLE:
             continue
-        if r["created_at"] >= created:
+        # Timestamps have one-second resolution. A run created in the same second cannot be ordered by time, so the
+        # run id decides: the lower id counts as earlier and the higher one stands down. Exactly one of two
+        # simultaneous requests can proceed, never both.
+        if r["created_at"] > created or (r["created_at"] == created and r["id"] > me["id"]):
             continue  # requested after this one: not a state this requester could have seen
         if r["status"] != "completed" or r["updated_at"] > created:
             out.append(r)
